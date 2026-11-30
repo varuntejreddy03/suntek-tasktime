@@ -1,0 +1,96 @@
+// End-to-end checks against a real Postgres (DATABASE_URL). Run: npm test
+import { after, before, test } from "node:test";
+import assert from "node:assert/strict";
+import type { AddressInfo } from "node:net";
+import type { Server } from "node:http";
+import { app } from "./app";
+import { prisma } from "./db";
+import { clippedSeconds } from "./lib/time";
+
+let server: Server;
+let base = "";
+const stamp = Date.now();
+const emails = [`a${stamp}@test.dev`, `b${stamp}@test.dev`];
+
+async function signup(email: string) {
+  const res = await fetch(`${base}/api/auth/signup`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: "Tester", email, password: "password123" }),
+  });
+  assert.equal(res.status, 201);
+  const cookie = res.headers.get("set-cookie")!.split(";")[0];
+  return (path: string, init: RequestInit = {}) =>
+    fetch(`${base}/api${path}`, {
+      ...init,
+      headers: { "Content-Type": "application/json", Cookie: cookie, ...init.headers },
+    });
+}
+
+before(async () => {
+  server = app.listen(0);
+  base = `http://localhost:${(server.address() as AddressInfo).port}`;
+});
+
+after(async () => {
+  await prisma.user.deleteMany({ where: { email: { in: emails } } });
+  await prisma.$disconnect();
+  server.close();
+});
+
+test("clippedSeconds splits a session across the window edge", () => {
+  const from = new Date("2026-12-01T00:00:00Z");
+  const to = new Date("2026-12-02T00:00:00Z");
+  // 23:00 → 01:00 counts one hour on each side of midnight
+  assert.equal(clippedSeconds(new Date("2026-11-30T23:00:00Z"), new Date("2026-12-01T01:00:00Z"), from, to), 3600);
+  assert.equal(clippedSeconds(new Date("2026-12-01T23:00:00Z"), new Date("2026-12-02T01:00:00Z"), from, to), 3600);
+  // running log counts up to now
+  assert.equal(clippedSeconds(new Date("2026-12-01T10:00:00Z"), null, from, to, new Date("2026-12-01T10:30:00Z")), 1800);
+  // entirely outside
+  assert.equal(clippedSeconds(new Date("2026-11-29T10:00:00Z"), new Date("2026-11-29T11:00:00Z"), from, to), 0);
+});
+
+test("auth, isolation, timer and summary", async () => {
+  const anon = await fetch(`${base}/api/tasks`);
+  assert.equal(anon.status, 401);
+
+  const alice = await signup(emails[0]);
+  const bob = await signup(emails[1]);
+
+  const bad = await alice("/tasks", { method: "POST", body: JSON.stringify({ title: "" }) });
+  assert.equal(bad.status, 400);
+
+  const created = await alice("/tasks", { method: "POST", body: JSON.stringify({ title: "Write report" }) });
+  assert.equal(created.status, 201);
+  const { task } = await created.json();
+
+  // Bob can't see, edit, delete or time Alice's task
+  assert.equal((await bob(`/tasks/${task.id}`)).status, 404);
+  assert.equal((await bob(`/tasks/${task.id}`, { method: "PATCH", body: JSON.stringify({ title: "x" }) })).status, 404);
+  assert.equal((await bob(`/tasks/${task.id}`, { method: "DELETE" })).status, 404);
+  assert.equal((await bob(`/tasks/${task.id}/timer/start`, { method: "POST" })).status, 404);
+  assert.deepEqual((await (await bob("/tasks")).json()).tasks, []);
+
+  // Timer: start moves task to IN_PROGRESS, second task's start stops the first
+  assert.equal((await alice(`/tasks/${task.id}/timer/start`, { method: "POST" })).status, 201);
+  assert.equal((await (await alice(`/tasks/${task.id}`)).json()).task.status, "IN_PROGRESS");
+  const other = (await (await alice("/tasks", { method: "POST", body: JSON.stringify({ title: "Other" }) })).json()).task;
+  await alice(`/tasks/${other.id}/timer/start`, { method: "POST" });
+  const logs = (await (await alice("/time-logs")).json()).timeLogs;
+  assert.equal(logs.filter((l: { endedAt: string | null }) => l.endedAt === null).length, 1);
+  assert.equal((await alice("/timer/stop", { method: "POST" })).status, 200);
+  assert.equal((await alice("/timer/stop", { method: "POST" })).status, 409);
+
+  // Completing sets completedAt; summary for today lists it
+  await alice(`/tasks/${task.id}`, { method: "PATCH", body: JSON.stringify({ status: "COMPLETED" }) });
+  const from = new Date(Date.now() - 60_000).toISOString();
+  const to = new Date(Date.now() + 60_000).toISOString();
+  const summary = await (await alice(`/summary?from=${from}&to=${to}`)).json();
+  assert.equal(summary.workedOn.length, 2);
+  assert.deepEqual(summary.completed.map((t: { id: string }) => t.id), [task.id]);
+  assert.equal((await bob(`/summary?from=${from}&to=${to}`).then((r) => r.json())).workedOn.length, 0);
+
+  // Logout kills the session server-side
+  assert.equal((await alice("/auth/logout", { method: "POST" })).status, 204);
+  assert.equal((await alice("/tasks")).status, 401);
+});
