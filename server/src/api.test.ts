@@ -90,6 +90,13 @@ test("auth, isolation, timer and summary", async () => {
   assert.deepEqual(summary.completed.map((t: { id: string }) => t.id), [task.id]);
   assert.equal((await bob(`/summary?from=${from}&to=${to}`).then((r) => r.json())).workedOn.length, 0);
 
+  const log = logs[0];
+  assert.equal((await bob(`/time-logs/${log.id}`, { method: "DELETE" })).status, 404);
+  assert.equal((await alice(`/time-logs?from=${to}&to=${from}`)).status, 400);
+  for (const body of [{ startedAt: null }, { endedAt: new Date(Date.now() + 600_000).toISOString() }]) {
+    assert.equal((await alice(`/time-logs/${log.id}`, { method: "PATCH", body: JSON.stringify(body) })).status, 400);
+  }
+
   // Logout kills the session server-side
   assert.equal((await alice("/auth/logout", { method: "POST" })).status, 204);
   assert.equal((await alice("/tasks")).status, 401);

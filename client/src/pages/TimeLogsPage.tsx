@@ -4,7 +4,7 @@ import { Clock, Pencil, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, type Task, type TimeLog } from "../api";
 import { clock, duration, elapsedSeconds, fmtTime, startOfDay, toLocalInput, useNow, useRefresh } from "../lib";
-import { DeleteButton, EmptyState, PageHeader, Skeleton } from "../ui";
+import { DeleteButton, EmptyState, PageHeader, Skeleton, taskColor } from "../ui";
 
 const seconds = (l: TimeLog, now: number) =>
   l.endedAt ? (new Date(l.endedAt).getTime() - new Date(l.startedAt).getTime()) / 1000 : elapsedSeconds(l.startedAt, now);
@@ -66,7 +66,7 @@ export default function TimeLogsPage() {
       {logs.isPending ? (
         <Skeleton />
       ) : logs.isError ? (
-        <p className="text-sm text-rose-600">{logs.error.message}</p>
+        <p className="text-sm text-rose-800" role="alert">{logs.error.message}</p>
       ) : list.length === 0 ? (
         <EmptyState icon={Clock} title="No time tracked yet">
           Press ▶ on a task to start the timer, or add an entry by hand.
@@ -76,12 +76,12 @@ export default function TimeLogsPage() {
           {[...days.entries()].map(([day, items]) => (
             <section key={day}>
               <div className="mb-2 flex items-baseline justify-between px-1">
-                <h2 className="text-sm font-semibold text-slate-900">{dayLabel(new Date(day))}</h2>
-                <span className="font-mono text-xs font-medium text-slate-500 tabular-nums">
+                <h2 className="font-display text-sm font-semibold text-ink">{dayLabel(new Date(day))}</h2>
+                <span className="font-display text-sm font-medium text-muted tabular-nums">
                   {duration(items.reduce((s, l) => s + seconds(l, now), 0))}
                 </span>
               </div>
-              <ul className="card divide-y divide-slate-100">
+              <ul className="card divide-y divide-line overflow-hidden">
                 {items.map((l) => (
                   <LogRow key={l.id} log={l} now={now} />
                 ))}
@@ -119,19 +119,19 @@ function LogRow({ log, now }: { log: TimeLog; now: number }) {
   const running = !log.endedAt;
 
   return (
-    <li className="group px-4 py-3">
-      <div className="flex items-center gap-3">
-        <span className={`h-9 w-1 shrink-0 rounded-full ${running ? "bg-rose-500" : "bg-indigo-500/70"}`} />
+    <li className="px-3 py-3 transition hover:bg-canvas/60 sm:px-4">
+      <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap sm:gap-3">
+        <span className={`h-9 w-1 shrink-0 rounded-full ${running ? "animate-pulse" : ""}`} style={{ background: running ? "#f43f5e" : taskColor(log.taskId) }} />
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium text-slate-900">{log.task.title}</p>
+          <p className="truncate text-sm font-medium text-ink">{log.task.title}</p>
           <p className="text-xs text-slate-500">
-            {fmtTime(log.startedAt)} – {running ? <span className="font-medium text-rose-600">now</span> : fmtTime(log.endedAt!)}
+            {fmtTime(log.startedAt)} – {running ? <span className="font-medium text-rose-800">now</span> : fmtTime(log.endedAt!)}
           </p>
         </div>
-        <span className={`font-mono text-sm font-medium tabular-nums ${running ? "text-rose-600" : "text-slate-700"}`}>
+        <span className={`font-display text-base font-medium tabular-nums ${running ? "text-rose-800" : "text-ink"}`}>
           {running ? clock(seconds(log, now)) : duration(seconds(log, now))}
         </span>
-        <div className="flex items-center opacity-100 transition sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100">
+        <div className="ml-auto flex items-center sm:ml-0">
           <button className="icon-btn" onClick={() => setEditing(!editing)} aria-label="Edit entry" title="Edit">
             <Pencil className="size-4" />
           </button>
@@ -139,7 +139,7 @@ function LogRow({ log, now }: { log: TimeLog; now: number }) {
         </div>
       </div>
       {editing && (
-        <div className="mt-3 flex flex-wrap items-end gap-2 rounded-xl bg-slate-50 p-3 sm:ml-4">
+        <div className="mt-3 flex flex-wrap items-end gap-2 rounded-xl bg-canvas p-3 sm:ml-4">
           <div className="min-w-44 flex-1">
             <label className="label">Start</label>
             <input type="datetime-local" className="input" value={start} onChange={(e) => setStart(e.target.value)} />
@@ -179,7 +179,7 @@ function AddEntry({ tasks, defaultTaskId, onDone }: { tasks: Task[]; defaultTask
     create.mutate();
   };
   return (
-    <form onSubmit={onSubmit} className="card mb-6 grid gap-3 p-4 sm:grid-cols-[1fr_auto_auto_auto] sm:items-end">
+    <form onSubmit={onSubmit} className="card mb-6 grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-[1fr_auto_auto_auto] sm:items-end">
       <div>
         <label className="label" htmlFor="add-task">Task</label>
         <select id="add-task" className="input" value={form.taskId} onChange={(e) => setForm({ ...form, taskId: e.target.value })}>

@@ -1,27 +1,26 @@
 # AI usage
 
-As the assignment allows, I used AI tools while building this. This file lists what I used and how, and the full conversation export is attached to my submission.
+I used Claude Code to plan and implement the initial version, and OpenAI Codex to refine the light-theme UI, fix the logout redirect, verify the assignment requirements, and update the documentation. The app also uses OpenRouter for optional task suggestions.
 
 ## Tools
 
-- **Claude Code (Anthropic)**: my pair programmer for planning, scaffolding and writing the code, which I then reviewed and ran.
+- **Claude Code (Anthropic)**: planning, scaffolding, implementation, initial API tests, and initial documentation.
+- **Codex (OpenAI)**: light-theme UI, logout cache fix, browser and API verification, time-log validation, and submission documentation.
 - **OpenRouter (`openai/gpt-4o-mini`)**: the in-app AI feature that turns rough task text into a clear title and description.
 
-## Prompts I gave Claude Code
+## Development prompts
 
-1. I pasted the full assignment brief and the email from Suntek AI, then asked it to plan the build.
-   - It proposed the stack, data model, API, timer and summary rules, deploy setup and a schedule.
-2. "for ai use open router check my clipboard for api key build it"
-   - It built the backend, then the frontend, wrote end-to-end tests, ran the app in a browser, and wrote this documentation.
+- **Claude Code.** I shared the full assignment brief and asked for a build plan covering the stack, data model, API, time tracking, summary, and deployment.
+- **Claude Code.** “for ai use open router check my clipboard for api key build it”
+- **Codex.** “claude did the task ui not good make light theme not dark fix ui”
+- **Codex.** “logout not working check one's”
+- **Codex.** I shared the assignment checklist and asked for verification of the app, the deliverables, and how to disclose AI usage.
 
-## What I decided and checked
+## Design and verification
 
-- **Stack**: TypeScript end to end, because it's my strongest area. I chose Postgres over MongoDB for the relational model, cascading deletes, and the database-level "one running timer" constraint.
-- **Sessions**: server-side sessions instead of JWT, so logout really revokes access.
-- **Behaviour**: I verified the flows by running the app (sign up, AI suggestion, create task, start/stop timer, daily summary). I also ran the tests, which cover:
-  - auth and data isolation
-  - timer rules
-  - the summary splitting time at midnight
+- TypeScript runs across the stack. PostgreSQL handles relationships, cascading deletes, and the one-running-timer-per-user constraint.
+- Logout revokes a server-side session and clears the signed-in UI.
+- Local verification used the Express API and PostgreSQL, with browser checks for the user flows and automated API checks for authentication, isolation, timer rules, and time calculations across midnight.
 
 ## The in-app AI prompt
 

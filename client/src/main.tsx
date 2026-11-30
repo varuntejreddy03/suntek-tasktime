@@ -27,7 +27,7 @@ createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <App />
-      <Toaster position="bottom-center" richColors closeButton toastOptions={{ className: "font-sans" }} />
+      <Toaster theme="light" position="top-center" richColors closeButton toastOptions={{ className: "font-sans" }} />
     </QueryClientProvider>
   </StrictMode>,
 );

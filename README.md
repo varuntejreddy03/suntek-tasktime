@@ -2,19 +2,18 @@
 
 Manage tasks, track time with a live start/stop timer, and see a daily productivity summary. Type tasks the way you think them ("follow up with designer") and let AI turn them into a clear title and description.
 
-**Live demo:** _add your Render URL here_  
-**Test login:** `demo@tasktime.dev` / `Demo@12345`, or click **Try the demo account** on the login page. It has a week of sample data; you can also sign up your own account.
+**Live demo:** Pending deployment.
 
-> Hosted on Render's free tier: the first request after ~15 minutes idle can take ~50 seconds while the server wakes up.
+**Test login:** `demo@tasktime.dev` / `Demo@12345`, or click **Try the demo account** on the login page. It has a week of sample data; you can also sign up your own account.
 
 ## Features
 
 - **Auth**: sign up, log in and log out. Passwords are hashed with scrypt. Sessions are stored server-side and referenced by an httpOnly cookie, so logging out revokes the session immediately.
 - **Data isolation**: every query is scoped to the logged-in user. Another user's task or log returns `404`, so nobody can tell whether it exists.
 - **Tasks**: create, view, edit and delete tasks, set the status (Pending, In progress, Completed), filter by status.
-- **AI task suggestions**: "✨ Improve with AI" rewrites rough input into a clear title and description through OpenRouter (`openai/gpt-4o-mini` by default). You can edit the suggestion before saving. If the AI is unavailable, the app falls back to a tidied version of your text.
+- **AI task suggestions**: "Create with AI" rewrites rough input into a clear title and description through OpenRouter (`openai/gpt-4o-mini` by default). You can edit the suggestion before saving or use "Add as typed." If the AI is unavailable, the app falls back to a tidied version of your text.
 - **Real-time time tracking**:
-  - Start and Stop on each task, with a live `hh:mm:ss` timer in the header and in the browser tab title.
+  - Start and stop each task, with a live `hh:mm:ss` timer on Focus, a timer dock on other pages, and elapsed time in the browser tab title.
   - The timer survives page refreshes.
   - Starting a task stops whatever else was running, and a database partial unique index guarantees at most one running timer per user.
   - Starting a pending task moves it to In progress. Completing a task stops its timer.
@@ -34,14 +33,15 @@ Manage tasks, track time with a live start/stop timer, and see a daily productiv
 | Backend | Node.js, Express 5, TypeScript, Zod validation |
 | Database | PostgreSQL with Prisma ORM |
 | AI | OpenRouter chat completions with a JSON-schema response format |
-| Hosting | Render (one service serves the API and the built frontend), Neon Postgres |
+| Deployment target | Render (one service for the API and the built frontend), Neon Postgres |
 
 ## API
 
-All routes are under `/api`. Everything except signup, login and logout needs a session cookie.
+All routes are under `/api`. Health, signup, login, and logout are public. The remaining routes require a session cookie.
 
 | Method | Path | Notes |
 |---|---|---|
+| GET | `/health` | Service health check |
 | POST | `/auth/signup` | `{name, email, password}` → 201, sets cookie. 409 if the email exists |
 | POST | `/auth/login` | `{email, password}` → 200. 401 for invalid credentials. Rate-limited |
 | POST | `/auth/logout` | 204, deletes the session |
@@ -50,10 +50,10 @@ All routes are under `/api`. Everything except signup, login and logout needs a 
 | POST | `/tasks` | `{title, description?, status?}` → 201 |
 | POST | `/tasks/suggest` | `{input}` → `{suggestion: {title, description, source}}` |
 | GET / PATCH / DELETE | `/tasks/:id` | 404 if it isn't yours. Delete → 204 (its logs are removed too) |
-| POST | `/tasks/:id/timer/start` | 201. Stops any other running timer. 409 if the task is completed |
+| POST | `/tasks/:id/timer/start` | 201 for a new session, 200 if this task is already running, or 409 if it is completed |
 | POST | `/timer/stop` | Stops the running timer. 409 if none is running |
 | GET | `/timer/active` | The running time log, or `null` |
-| GET | `/time-logs?taskId=&from=&to=` | Logs, newest first |
+| GET | `/time-logs?taskId=&from=&to=` | Logs, newest first. Optional dates are ISO 8601 timestamps |
 | POST | `/time-logs` | Manual entry `{taskId, startedAt, endedAt}` → 201 |
 | PATCH / DELETE | `/time-logs/:id` | Edit or delete a log |
 | GET | `/summary?from=&to=` | Daily summary for any window up to 31 days |
@@ -80,7 +80,7 @@ server/
 
 ## Local development
 
-Prerequisites: Node 22+ and a PostgreSQL database (local, Docker or a free [Neon](https://neon.tech) project).
+Prerequisites: Node 22.22 or later and a PostgreSQL database (local, Docker or [Neon](https://neon.tech)).
 
 ```bash
 # 1. Server
@@ -107,10 +107,11 @@ The AI key is optional. Without one, the suggest endpoint returns the fallback.
 
 1. Create a Neon project and copy its connection string.
 2. On Render, choose **New → Blueprint** and point it at this repo. `render.yaml` defines the service.
-3. Set `DATABASE_URL` and `OPENROUTER_API_KEY` when Render asks for them.
+3. Set `DATABASE_URL` in Render. Set `OPENROUTER_API_KEY` if you want to enable live AI suggestions.
 4. Render runs `npm run build`, which builds the client and the server. On start, it runs `prisma migrate deploy`, then starts the server.
 5. Seed the demo account once by running `cd server && DATABASE_URL=<neon url> npm run seed` from your machine.
+6. Verify the deployed auth and timer flows, then replace the live demo status above with the deployed URL.
 
 ## AI usage
 
-See [AI_USAGE.md](AI_USAGE.md).
+The development tools, prompts, and in-app AI prompt are documented in [AI_USAGE.md](AI_USAGE.md).

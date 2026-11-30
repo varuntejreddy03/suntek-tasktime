@@ -27,6 +27,16 @@ export function useRefresh() {
   return () => qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== "me" });
 }
 
+/** Today's time logs, shared by the focus hero and its timeline. */
+export function useTodayLogs() {
+  const from = startOfDay();
+  const to = startOfDay(from, 1);
+  return useQuery({
+    queryKey: ["todayLogs", from.toISOString()],
+    queryFn: () => api<{ timeLogs: TimeLog[] }>(`/time-logs?from=${from.toISOString()}&to=${to.toISOString()}`).then((r) => r.timeLogs),
+  });
+}
+
 /** Start/stop with the timer UI updated immediately from the response. */
 export function useTimerActions() {
   const qc = useQueryClient();

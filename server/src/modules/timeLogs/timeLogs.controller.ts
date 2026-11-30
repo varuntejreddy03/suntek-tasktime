@@ -6,18 +6,17 @@ import { overlaps } from "../../lib/time";
 import { findOwnTask } from "../tasks/tasks.controller";
 
 const withTask = { task: { select: { id: true, title: true, status: true } } } as const;
+const timestamp = z.iso.datetime({ offset: true }).pipe(z.coerce.date());
 
-const listQuery = z.object({
-  taskId: z.string().optional(),
-  from: z.coerce.date().optional(),
-  to: z.coerce.date().optional(),
-});
+const listQuery = z
+  .object({ taskId: z.string().optional(), from: timestamp.optional(), to: timestamp.optional() })
+  .refine(({ from, to }) => !from || !to || to > from, { message: "End must be after start", path: ["to"] });
 const createSchema = z
-  .object({ taskId: z.string().min(1), startedAt: z.coerce.date(), endedAt: z.coerce.date() })
+  .object({ taskId: z.string().min(1), startedAt: timestamp, endedAt: timestamp })
   .refine((d) => d.endedAt > d.startedAt, { message: "End must be after start", path: ["endedAt"] })
   .refine((d) => d.endedAt.getTime() <= Date.now() + 60_000, { message: "End can't be in the future", path: ["endedAt"] });
 const updateSchema = z
-  .object({ startedAt: z.coerce.date().optional(), endedAt: z.coerce.date().optional() })
+  .object({ startedAt: timestamp.optional(), endedAt: timestamp.optional() })
   .refine((d) => d.startedAt || d.endedAt, "Nothing to update");
 
 async function findOwnLog(userId: string, id: string) {
@@ -65,7 +64,6 @@ export async function listTimeLogs(req: Request, res: Response) {
     where: { userId: req.userId, taskId, ...overlaps(from, to) },
     include: withTask,
     orderBy: { startedAt: "desc" },
-    take: 1000,
   });
   res.json({ timeLogs });
 }
@@ -83,6 +81,7 @@ export async function updateTimeLog(req: Request<{ id: string }>, res: Response)
   const startedAt = data.startedAt ?? log.startedAt;
   const endedAt = data.endedAt ?? log.endedAt;
   if (endedAt && endedAt <= startedAt) throw new HttpError(400, "End must be after start");
+  if ((endedAt ?? startedAt).getTime() > Date.now() + 60_000) throw new HttpError(400, "Time can't be in the future");
   const timeLog = await prisma.timeLog.update({ where: { id: log.id }, data: { startedAt, endedAt }, include: withTask });
   res.json({ timeLog });
 }

@@ -1,10 +1,13 @@
-import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ListTodo, Pencil, Plus, Search, X } from "lucide-react";
+import { useAutoAnimate } from "@formkit/auto-animate/react";
+import confetti from "canvas-confetti";
+import { Check, ListTodo, Pencil, Plus, Search, Sparkles, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, type Status, type Task } from "../api";
 import { clock, duration, elapsedSeconds, useActiveTimer, useNow, useRefresh, useTimerActions } from "../lib";
-import { DeleteButton, EmptyState, PageHeader, Skeleton, Spinner, STATUS_META, StatusSelect, TimerButton } from "../ui";
+import FocusHero from "../FocusHero";
+import { DeleteButton, EmptyState, PageHeader, Skeleton, Spinner, STATUS_META, StatusSelect, taskColor, TimerButton } from "../ui";
 
 const FILTERS: (Status | "ALL")[] = ["ALL", "IN_PROGRESS", "PENDING", "COMPLETED"];
 const ORDER: Record<Status, number> = { IN_PROGRESS: 0, PENDING: 1, COMPLETED: 2 };
@@ -14,6 +17,7 @@ export default function TasksPage() {
   const [query, setQuery] = useState("");
   const tasks = useQuery({ queryKey: ["tasks"], queryFn: () => api<{ tasks: Task[] }>("/tasks").then((r) => r.tasks) });
   const { data: running } = useActiveTimer();
+  const [listRef] = useAutoAnimate();
 
   const all = tasks.data ?? [];
   const q = query.trim().toLowerCase();
@@ -26,35 +30,41 @@ export default function TasksPage() {
   return (
     <>
       <PageHeader
-        title="Tasks"
-        subtitle={all.length ? `${open} open · ${all.length - open} completed` : "Plan your work and track the time it takes"}
+        title="Focus"
+        subtitle={new Date().toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" })}
       />
-      <QuickAdd />
+      <FocusHero tasks={all} />
 
-      <div className="mt-8 mb-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex gap-1 overflow-x-auto rounded-xl [scrollbar-width:none] bg-slate-100 p-1" role="tablist" aria-label="Filter by status">
+      <div className="mt-7 mb-3 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 sm:mt-8">
+        <h2 className="font-display text-2xl font-bold tracking-tight">Your tasks</h2>
+        <p className="text-sm text-muted">
+          {open} open · {all.length - open} done
+        </p>
+      </div>
+      <QuickAdd />
+      <div className="mt-4 mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap gap-1" role="group" aria-label="Filter by status">
           {FILTERS.map((f) => {
             const count = f === "ALL" ? all.length : all.filter((t) => t.status === f).length;
             const active = filter === f;
             return (
               <button
                 key={f}
-                role="tab"
-                aria-selected={active}
+                aria-pressed={active}
                 onClick={() => setFilter(f)}
-                className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium whitespace-nowrap transition ${
-                  active ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-800"
+                className={`btn min-h-8 gap-1 px-2 py-1.5 text-xs sm:px-3 sm:text-sm ${
+                  active ? "bg-accent-soft text-accent-hover" : "text-muted hover:bg-white hover:text-ink"
                 }`}
               >
                 {f === "ALL" ? "All" : STATUS_META[f].label}
-                <span className={`rounded-md px-1.5 text-xs ${active ? "bg-slate-100 text-slate-600" : "text-slate-400"}`}>{count}</span>
+                <span className={`rounded-md px-1 text-xs tabular-nums ${active ? "bg-white/80" : "text-muted"}`}>{count}</span>
               </button>
             );
           })}
         </div>
         {all.length > 3 && (
           <div className="relative sm:w-56">
-            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" />
+            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-500" />
             <input className="input py-2 pl-9" placeholder="Search tasks" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search tasks" />
           </div>
         )}
@@ -63,7 +73,7 @@ export default function TasksPage() {
       {tasks.isPending ? (
         <Skeleton />
       ) : tasks.isError ? (
-        <p className="text-sm text-rose-600">{tasks.error.message}</p>
+        <p className="text-sm text-rose-800" role="alert">{tasks.error.message}</p>
       ) : shown.length === 0 ? (
         all.length === 0 ? (
           <EmptyState icon={ListTodo} title="No tasks yet">
@@ -73,7 +83,7 @@ export default function TasksPage() {
           <EmptyState icon={Search} title="Nothing matches">Try another filter or search.</EmptyState>
         )
       ) : (
-        <ul className="space-y-2.5">
+        <ul ref={listRef} className="space-y-2">
           {shown.map((t) => (
             <TaskRow key={t.id} task={t} running={running?.taskId === t.id ? running.startedAt : null} />
           ))}
@@ -90,12 +100,18 @@ function QuickAdd() {
   const inputRef = useRef<HTMLInputElement>(null);
   const [text, setText] = useState("");
   const [draft, setDraft] = useState<Suggestion | null>(null);
+  // "N" jumps to the new-task box from anywhere on the page.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== "n" || e.ctrlKey || e.metaKey || e.altKey) return;
+      if ((e.target as HTMLElement).closest("input, textarea, select")) return;
+      e.preventDefault();
+      inputRef.current?.focus();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
-  const reset = () => {
-    setText("");
-    setDraft(null);
-    inputRef.current?.focus();
-  };
   const suggest = useMutation({
     mutationFn: () => api<{ suggestion: Suggestion }>("/tasks/suggest", "POST", { input: text }).then((r) => r.suggestion),
     onSuccess: (s) => {
@@ -107,7 +123,8 @@ function QuickAdd() {
     mutationFn: (body: { title: string; description: string }) => api("/tasks", "POST", body),
     onSuccess: () => {
       toast.success("Task added");
-      reset();
+      setText("");
+      setDraft(null);
       refresh();
     },
   });
@@ -116,28 +133,25 @@ function QuickAdd() {
     e.preventDefault();
     if (text.trim()) suggest.mutate();
   };
-  const addAsTyped = () => text.trim() && create.mutate({ title: text.trim(), description: "" });
+  const addAsTyped = () => create.mutate({ title: text.trim().slice(0, 200), description: "" });
 
   if (draft) {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setDraft(null);
-    };
     return (
       <form
-        className="card overflow-hidden border-indigo-200 ring-4 ring-indigo-500/5"
+        className="card overflow-hidden border-accent/40"
         onSubmit={(e) => {
           e.preventDefault();
           create.mutate({ title: draft.title, description: draft.description });
         }}
-        onKeyDown={onKey}
+        onKeyDown={(e) => e.key === "Escape" && setDraft(null)}
       >
-        <div className="flex items-center gap-2 border-b border-indigo-100 bg-indigo-50/60 px-4 py-2.5 text-xs font-medium text-indigo-700">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-line bg-accent-soft px-4 py-2.5 text-xs font-semibold text-accent-hover">
           {draft.source === "ai" ? "AI suggestion. Edit anything before saving." : "Review your task"}
-          <span className="ml-auto truncate font-normal text-indigo-500">from “{text}”</span>
+          <span className="max-w-full truncate font-normal text-muted">from “{text}”</span>
         </div>
         <div className="space-y-3 p-4">
           <input
-            className="input text-base font-medium"
+            className="input font-display text-lg font-medium"
             aria-label="Title"
             value={draft.title}
             onChange={(e) => setDraft({ ...draft, title: e.target.value })}
@@ -157,12 +171,7 @@ function QuickAdd() {
             <button type="button" className="btn-ghost mr-auto" onClick={() => setDraft(null)}>
               <X className="size-4" /> Back
             </button>
-            <button
-              type="button"
-              className="btn-secondary"
-              onClick={() => create.mutate({ title: text.trim(), description: "" })}
-              disabled={create.isPending}
-            >
+            <button type="button" className="btn-secondary" onClick={addAsTyped} disabled={create.isPending}>
               Use my text instead
             </button>
             <button className="btn-primary" disabled={!draft.title.trim() || create.isPending}>
@@ -175,30 +184,48 @@ function QuickAdd() {
   }
 
   return (
-    <form onSubmit={onSubmit} className="card flex flex-col gap-2 p-2 sm:flex-row sm:items-center">
-      <div className="relative flex-1">
-        <Plus className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-slate-400" />
+    <form
+      onSubmit={onSubmit}
+      className="card group flex flex-col gap-2 p-2 transition focus-within:border-accent/65 focus-within:ring-3 focus-within:ring-accent/10 sm:flex-row sm:items-center"
+    >
+      <div className="relative min-w-0 flex-1">
+        <Plus className="pointer-events-none absolute top-1/2 left-2.5 size-5 -translate-y-1/2 text-accent" />
         <input
           ref={inputRef}
-          className="w-full rounded-xl bg-transparent py-3 pr-3 pl-10 text-[15px] outline-none placeholder:text-slate-400"
-          placeholder="Add a task, e.g. follow up with designer"
+          className="w-full bg-transparent py-3 pr-2 pl-9 text-sm text-ink outline-none placeholder:text-slate-500 sm:pr-9"
+          placeholder="Add a task, e.g. follow up with the designer"
           aria-label="New task"
           value={text}
           onChange={(e) => setText(e.target.value)}
           maxLength={500}
         />
+        <kbd className="pointer-events-none absolute top-1/2 right-2 hidden -translate-y-1/2 rounded-md border border-line bg-canvas px-1.5 text-xs text-muted group-focus-within:hidden sm:block">
+          N
+        </kbd>
       </div>
       <div className="flex gap-2">
-        <button type="button" className="btn-ghost flex-1 sm:flex-none" onClick={addAsTyped} disabled={!text.trim() || create.isPending}>
+        <button type="button" className="btn-secondary flex-1 sm:flex-none" onClick={addAsTyped} disabled={!text.trim() || create.isPending}>
           Add as typed
         </button>
         <button className="btn-primary flex-1 sm:flex-none" disabled={!text.trim() || suggest.isPending}>
-          {suggest.isPending && <Spinner />}
+          {suggest.isPending ? <Spinner /> : <Sparkles className="size-4" />}
           {suggest.isPending ? "Thinking…" : "Create with AI"}
         </button>
       </div>
     </form>
   );
+}
+
+function celebrate(el: HTMLElement) {
+  const r = el.getBoundingClientRect();
+  confetti({
+    particleCount: 90,
+    spread: 75,
+    startVelocity: 32,
+    origin: { x: (r.x + r.width / 2) / innerWidth, y: (r.y + r.height / 2) / innerHeight },
+    colors: ["#a78bfa", "#e879f9", "#22d3ee", "#34d399"],
+    disableForReducedMotion: true,
+  });
 }
 
 function TaskRow({ task, running }: { task: Task; running: string | null }) {
@@ -256,31 +283,40 @@ function TaskRow({ task, running }: { task: Task; running: string | null }) {
 
   return (
     <li
-      className={`group card flex gap-3.5 p-4 transition sm:items-center ${
-        running ? "border-rose-200 ring-4 ring-rose-500/5" : "hover:border-slate-300"
-      } ${done ? "bg-slate-50/50" : ""}`}
+      className={`card relative grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 overflow-hidden py-3 pr-3 pl-4 transition sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-center sm:gap-x-4 sm:pr-4 sm:pl-5 ${
+        running ? "border-rose-200 bg-rose-50/40" : "focus-within:border-accent/40 hover:border-accent/30"
+      }`}
     >
+      <span className="absolute inset-y-4 left-0 w-1 rounded-r-full" style={{ background: taskColor(task.id) }} aria-hidden />
       <TimerButton
         running={!!running}
         disabled={busy || (done && !running)}
         title={done ? "Reopen the task to track time" : undefined}
         onClick={() => (running ? stop.mutate() : start.mutate(task.id))}
       />
-      <div className="min-w-0 flex-1">
-        <h3 className={`font-medium leading-snug ${done ? "text-slate-400 line-through decoration-slate-300" : "text-slate-900"}`}>{task.title}</h3>
-        {task.description && <p className={`mt-0.5 line-clamp-2 text-sm ${done ? "text-slate-400" : "text-slate-500"}`}>{task.description}</p>}
-        <div className="mt-2.5 flex flex-wrap items-center gap-2">
+      <div className="min-w-0">
+        <h3 className={`font-semibold leading-snug [overflow-wrap:anywhere] ${done ? "text-muted line-through" : "text-ink"}`}>{task.title}</h3>
+        {task.description && <p className="mt-0.5 line-clamp-2 text-sm text-muted [overflow-wrap:anywhere]">{task.description}</p>}
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
           <StatusSelect value={task.status} onChange={(status) => update.mutate({ status })} disabled={update.isPending} />
-          <span className="sm:hidden">
-            <TimeBadge seconds={total} running={!!running} />
-          </span>
+          <button
+            className={`btn min-h-7 gap-1 rounded-full border px-2.5 py-1 text-xs ${
+              done ? "border-line text-muted hover:bg-canvas" : "border-accent/25 text-accent hover:bg-accent-soft"
+            }`}
+            disabled={update.isPending}
+            onClick={(e) => {
+              if (!done) celebrate(e.currentTarget);
+              update.mutate({ status: done ? "PENDING" : "COMPLETED" });
+            }}
+          >
+            {!done && <Check className="size-3" strokeWidth={3} />}
+            {done ? "Reopen" : "Done"}
+          </button>
         </div>
       </div>
-      <div className="flex shrink-0 flex-col items-end justify-between gap-2 self-stretch">
-        <span className="hidden sm:block">
-          <TimeBadge seconds={total} running={!!running} />
-        </span>
-        <div className="flex items-center opacity-100 transition sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100">
+      <div className="col-start-2 flex flex-wrap items-center justify-between gap-x-3 sm:col-start-auto sm:justify-end">
+        <TimeBadge seconds={total} running={!!running} />
+        <div className="flex items-center">
           <button
             className="icon-btn"
             aria-label="Edit task"
@@ -302,8 +338,8 @@ function TaskRow({ task, running }: { task: Task; running: string | null }) {
 function TimeBadge({ seconds, running }: { seconds: number; running: boolean }) {
   return (
     <span
-      className={`rounded-lg px-2 py-1 font-mono text-xs font-medium tabular-nums ${
-        running ? "bg-rose-50 text-rose-700" : seconds ? "bg-slate-100 text-slate-600" : "text-slate-400"
+      className={`font-display rounded-md px-2 py-1 text-sm font-semibold tabular-nums ${
+        running ? "bg-rose-100 text-rose-800" : seconds ? "bg-canvas text-ink" : "text-muted"
       }`}
       title="Total time tracked"
     >
