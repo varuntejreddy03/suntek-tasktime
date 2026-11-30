@@ -3,7 +3,7 @@
 Manage tasks, track time with a live start/stop timer, and see a daily productivity summary. Type tasks the way you think them ("follow up with designer") and let AI turn them into a clear title and description.
 
 - **Live app** — [suntek.varuntej.in](https://suntek.varuntej.in)
-- **API health** — [suntekapi.varuntej.in/api/health](https://suntekapi.varuntej.in/api/health)
+- **API health** — [suntek.varuntej.in/api/health](https://suntek.varuntej.in/api/health)
 - **Reviewer access** — Select **Try the demo account** to explore sample tasks and time logs, or create an account for a separate workspace. The demo login is `demo@tasktime.dev` / `Demo@12345`.
 
 ## Features
@@ -105,7 +105,7 @@ The AI key is optional. Without one, the suggest endpoint returns the fallback.
 
 ## Deployment
 
-The live app runs on an Ubuntu VPS. Docker Compose runs Nginx, Express, and PostgreSQL. Traefik terminates HTTPS for the app and API domains. The frontend proxies its own `/api` requests to Express so session cookies stay same-origin. Prisma applies migrations before the API starts, and PostgreSQL stays on the private Compose network.
+The live app runs on an Ubuntu VPS. Docker Compose runs Nginx, Express, and PostgreSQL. Traefik terminates HTTPS for `suntek.varuntej.in`. Nginx proxies `/api` requests to Express so session cookies stay same-origin. Prisma applies migrations before the API starts, and PostgreSQL stays on the private Compose network.
 
 ## AI usage
 
