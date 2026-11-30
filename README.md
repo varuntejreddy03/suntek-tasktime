@@ -3,7 +3,7 @@
 Manage tasks, track time with a live start/stop timer, and see a daily productivity summary. Type tasks the way you think them ("follow up with designer") and let AI turn them into a clear title and description.
 
 **Live demo:** _add your Render URL here_  
-**Test login:** `demo@tasktime.dev` / `Demo@12345` (a week of sample data; or sign up your own account)
+**Test login:** `demo@tasktime.dev` / `Demo@12345`, or click **Try the demo account** on the login page. It has a week of sample data; you can also sign up your own account.
 
 > Hosted on Render's free tier: the first request after ~15 minutes idle can take ~50 seconds while the server wakes up.
 

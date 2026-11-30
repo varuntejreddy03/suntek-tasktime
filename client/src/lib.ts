@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type TimeLog } from "./api";
 
 /** Current time, re-rendering every second while `active`. */
@@ -25,6 +25,23 @@ export function useActiveTimer() {
 export function useRefresh() {
   const qc = useQueryClient();
   return () => qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== "me" });
+}
+
+/** Start/stop with the timer UI updated immediately from the response. */
+export function useTimerActions() {
+  const qc = useQueryClient();
+  const refresh = useRefresh();
+  const start = useMutation({
+    mutationFn: (taskId: string) => api<{ timeLog: TimeLog }>(`/tasks/${taskId}/timer/start`, "POST"),
+    onSuccess: ({ timeLog }) => qc.setQueryData(["timer"], timeLog),
+    onSettled: refresh,
+  });
+  const stop = useMutation({
+    mutationFn: () => api<{ timeLog: TimeLog }>("/timer/stop", "POST"),
+    onSuccess: () => qc.setQueryData(["timer"], null),
+    onSettled: refresh,
+  });
+  return { start, stop, busy: start.isPending || stop.isPending };
 }
 
 export const elapsedSeconds = (startedAt: string, now: number) =>

@@ -1,163 +1,254 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { api, STATUS_LABEL, type Status, type Task } from "../api";
-import { clock, duration, elapsedSeconds, useActiveTimer, useNow, useRefresh } from "../lib";
+import { ListTodo, Pencil, Plus, Search, Sparkles, X } from "lucide-react";
+import { toast } from "sonner";
+import { api, type Status, type Task } from "../api";
+import { clock, duration, elapsedSeconds, useActiveTimer, useNow, useRefresh, useTimerActions } from "../lib";
+import { DeleteButton, EmptyState, PageHeader, Skeleton, Spinner, STATUS_META, StatusSelect, TimerButton } from "../ui";
 
-const FILTERS: (Status | "ALL")[] = ["ALL", "PENDING", "IN_PROGRESS", "COMPLETED"];
-
-export const STATUS_STYLE: Record<Status, string> = {
-  PENDING: "bg-slate-100 text-slate-700",
-  IN_PROGRESS: "bg-amber-50 text-amber-800",
-  COMPLETED: "bg-emerald-50 text-emerald-800",
-};
+const FILTERS: (Status | "ALL")[] = ["ALL", "IN_PROGRESS", "PENDING", "COMPLETED"];
+const ORDER: Record<Status, number> = { IN_PROGRESS: 0, PENDING: 1, COMPLETED: 2 };
 
 export default function TasksPage() {
   const [filter, setFilter] = useState<Status | "ALL">("ALL");
+  const [query, setQuery] = useState("");
   const tasks = useQuery({ queryKey: ["tasks"], queryFn: () => api<{ tasks: Task[] }>("/tasks").then((r) => r.tasks) });
+  const { data: running } = useActiveTimer();
+
   const all = tasks.data ?? [];
-  const shown = filter === "ALL" ? all : all.filter((t) => t.status === filter);
+  const q = query.trim().toLowerCase();
+  const shown = all
+    .filter((t) => (filter === "ALL" || t.status === filter) && (!q || `${t.title} ${t.description}`.toLowerCase().includes(q)))
+    // Running task first, then in progress → pending → completed.
+    .sort((a, b) => Number(b.id === running?.taskId) - Number(a.id === running?.taskId) || ORDER[a.status] - ORDER[b.status]);
+  const open = all.filter((t) => t.status !== "COMPLETED").length;
 
   return (
-    <div className="space-y-6">
-      <NewTask />
-      <section>
-        <div className="mb-3 flex gap-1 overflow-x-auto" role="tablist" aria-label="Filter tasks by status">
+    <>
+      <PageHeader
+        title="Tasks"
+        subtitle={all.length ? `${open} open · ${all.length - open} completed` : "Plan your work and track the time it takes"}
+      />
+      <QuickAdd />
+
+      <div className="mt-8 mb-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex gap-1 overflow-x-auto rounded-xl [scrollbar-width:none] bg-slate-100 p-1" role="tablist" aria-label="Filter by status">
           {FILTERS.map((f) => {
             const count = f === "ALL" ? all.length : all.filter((t) => t.status === f).length;
+            const active = filter === f;
             return (
               <button
                 key={f}
                 role="tab"
-                aria-selected={filter === f}
+                aria-selected={active}
                 onClick={() => setFilter(f)}
-                className={`btn py-1.5 ${filter === f ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-200"}`}
+                className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium whitespace-nowrap transition ${
+                  active ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-800"
+                }`}
               >
-                {f === "ALL" ? "All" : STATUS_LABEL[f]}
-                <span className="text-xs opacity-70">{count}</span>
+                {f === "ALL" ? "All" : STATUS_META[f].label}
+                <span className={`rounded-md px-1.5 text-xs ${active ? "bg-slate-100 text-slate-600" : "text-slate-400"}`}>{count}</span>
               </button>
             );
           })}
         </div>
-        {tasks.isPending ? (
-          <p className="text-sm text-slate-500">Loading tasks…</p>
-        ) : tasks.isError ? (
-          <p className="text-sm text-red-600">{tasks.error.message}</p>
-        ) : shown.length === 0 ? (
-          <div className="card p-8 text-center text-sm text-slate-500">
-            {all.length === 0 ? "No tasks yet. Add your first one above." : "No tasks with this status."}
+        {all.length > 3 && (
+          <div className="relative sm:w-56">
+            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" />
+            <input className="input py-2 pl-9" placeholder="Search tasks" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search tasks" />
           </div>
-        ) : (
-          <ul className="space-y-2">
-            {shown.map((t) => (
-              <TaskItem key={t.id} task={t} />
-            ))}
-          </ul>
         )}
-      </section>
-    </div>
+      </div>
+
+      {tasks.isPending ? (
+        <Skeleton />
+      ) : tasks.isError ? (
+        <p className="text-sm text-rose-600">{tasks.error.message}</p>
+      ) : shown.length === 0 ? (
+        all.length === 0 ? (
+          <EmptyState icon={ListTodo} title="No tasks yet">
+            Type something like <em>“follow up with designer”</em> above. AI will turn it into a clear task.
+          </EmptyState>
+        ) : (
+          <EmptyState icon={Search} title="Nothing matches">Try another filter or search.</EmptyState>
+        )
+      ) : (
+        <ul className="space-y-2.5">
+          {shown.map((t) => (
+            <TaskRow key={t.id} task={t} running={running?.taskId === t.id ? running.startedAt : null} />
+          ))}
+        </ul>
+      )}
+    </>
   );
 }
 
-function NewTask() {
-  const refresh = useRefresh();
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [aiNote, setAiNote] = useState("");
+type Suggestion = { title: string; description: string; source: "ai" | "fallback" };
 
+function QuickAdd() {
+  const refresh = useRefresh();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [text, setText] = useState("");
+  const [draft, setDraft] = useState<Suggestion | null>(null);
+
+  const reset = () => {
+    setText("");
+    setDraft(null);
+    inputRef.current?.focus();
+  };
   const suggest = useMutation({
-    mutationFn: () =>
-      api<{ suggestion: { title: string; description: string; source: "ai" | "fallback" } }>("/tasks/suggest", "POST", {
-        input: [title, description].filter(Boolean).join("\n"),
-      }),
-    onSuccess: ({ suggestion }) => {
-      setTitle(suggestion.title);
-      if (suggestion.description) setDescription(suggestion.description);
-      setAiNote(suggestion.source === "ai" ? "✨ Suggested by AI — edit anything before saving." : "AI is unavailable right now, so your text was just tidied up.");
+    mutationFn: () => api<{ suggestion: Suggestion }>("/tasks/suggest", "POST", { input: text }).then((r) => r.suggestion),
+    onSuccess: (s) => {
+      setDraft(s);
+      if (s.source === "fallback") toast.info("AI is unavailable right now, so your text was kept as is.");
     },
   });
   const create = useMutation({
-    mutationFn: () => api("/tasks", "POST", { title, description }),
+    mutationFn: (body: { title: string; description: string }) => api("/tasks", "POST", body),
     onSuccess: () => {
-      setTitle("");
-      setDescription("");
-      setAiNote("");
+      toast.success("Task added");
+      reset();
       refresh();
     },
   });
+
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
-    create.mutate();
+    if (text.trim()) suggest.mutate();
   };
-  const error = suggest.error ?? create.error;
+  const addAsTyped = () => text.trim() && create.mutate({ title: text.trim(), description: "" });
+
+  if (draft) {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setDraft(null);
+    };
+    return (
+      <form
+        className="card overflow-hidden border-indigo-200 ring-4 ring-indigo-500/5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          create.mutate({ title: draft.title, description: draft.description });
+        }}
+        onKeyDown={onKey}
+      >
+        <div className="flex items-center gap-2 border-b border-indigo-100 bg-indigo-50/60 px-4 py-2.5 text-xs font-medium text-indigo-700">
+          <Sparkles className="size-3.5" />
+          {draft.source === "ai" ? "AI suggestion. Edit anything before saving." : "Review your task"}
+          <span className="ml-auto truncate font-normal text-indigo-500">from “{text}”</span>
+        </div>
+        <div className="space-y-3 p-4">
+          <input
+            className="input text-base font-medium"
+            aria-label="Title"
+            value={draft.title}
+            onChange={(e) => setDraft({ ...draft, title: e.target.value })}
+            maxLength={200}
+            required
+            autoFocus
+          />
+          <textarea
+            className="input min-h-20 resize-y"
+            aria-label="Description"
+            placeholder="Add a description (optional)"
+            value={draft.description}
+            onChange={(e) => setDraft({ ...draft, description: e.target.value })}
+            maxLength={2000}
+          />
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <button type="button" className="btn-ghost mr-auto" onClick={() => setDraft(null)}>
+              <X className="size-4" /> Back
+            </button>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => create.mutate({ title: text.trim(), description: "" })}
+              disabled={create.isPending}
+            >
+              Use my text instead
+            </button>
+            <button className="btn-primary" disabled={!draft.title.trim() || create.isPending}>
+              {create.isPending ? <Spinner /> : <Plus className="size-4" />} Save task
+            </button>
+          </div>
+        </div>
+      </form>
+    );
+  }
 
   return (
-    <form onSubmit={onSubmit} className="card space-y-3 p-4">
-      <div>
-        <label className="label" htmlFor="new-title">New task</label>
+    <form onSubmit={onSubmit} className="card flex flex-col gap-2 p-2 sm:flex-row sm:items-center">
+      <div className="relative flex-1">
+        <Sparkles className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-indigo-400" />
         <input
-          id="new-title"
-          className="input"
-          placeholder='Type it how you think it, e.g. "follow up with designer"'
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          maxLength={200}
-          required
+          ref={inputRef}
+          className="w-full rounded-xl bg-transparent py-3 pr-3 pl-10 text-[15px] outline-none placeholder:text-slate-400"
+          placeholder="What do you need to do? e.g. “follow up with designer”"
+          aria-label="New task"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          maxLength={500}
         />
       </div>
-      <div>
-        <label className="label" htmlFor="new-desc">Description <span className="font-normal text-slate-400">(optional)</span></label>
-        <textarea id="new-desc" className="input min-h-16" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={2000} />
-      </div>
-      {aiNote && <p className="text-xs text-indigo-700">{aiNote}</p>}
-      {error && <p className="text-sm text-red-600" role="alert">{error.message}</p>}
-      <div className="flex flex-wrap justify-end gap-2">
-        <button type="button" className="btn-secondary" onClick={() => suggest.mutate()} disabled={!title.trim() || suggest.isPending}>
-          {suggest.isPending ? "Thinking…" : "✨ Improve with AI"}
+      <div className="flex gap-2">
+        <button type="button" className="btn-ghost flex-1 sm:flex-none" onClick={addAsTyped} disabled={!text.trim() || create.isPending}>
+          Add as typed
         </button>
-        <button className="btn-primary" disabled={!title.trim() || create.isPending}>
-          Add task
+        <button className="btn-primary flex-1 sm:flex-none" disabled={!text.trim() || suggest.isPending}>
+          {suggest.isPending ? <Spinner /> : <Sparkles className="size-4" />}
+          {suggest.isPending ? "Thinking…" : "Create with AI"}
         </button>
       </div>
     </form>
   );
 }
 
-function TaskItem({ task }: { task: Task }) {
+function TaskRow({ task, running }: { task: Task; running: string | null }) {
   const refresh = useRefresh();
-  const { data: running } = useActiveTimer();
-  const isRunning = running?.taskId === task.id;
-  const now = useNow(isRunning);
+  const now = useNow(!!running);
+  const { start, stop, busy } = useTimerActions();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState({ title: task.title, description: task.description });
 
   const update = useMutation({
     mutationFn: (body: Partial<Pick<Task, "title" | "description" | "status">>) => api(`/tasks/${task.id}`, "PATCH", body),
-    onSuccess: () => setEditing(false),
+    onSuccess: (_d, body) => {
+      setEditing(false);
+      if (body.status === "COMPLETED") toast.success(`Completed “${task.title}”`);
+    },
     onSettled: refresh,
   });
-  const remove = useMutation({ mutationFn: () => api(`/tasks/${task.id}`, "DELETE"), onSettled: refresh });
-  const start = useMutation({ mutationFn: () => api(`/tasks/${task.id}/timer/start`, "POST"), onSettled: refresh });
-  const stop = useMutation({ mutationFn: () => api("/timer/stop", "POST"), onSettled: refresh });
+  const remove = useMutation({
+    mutationFn: () => api(`/tasks/${task.id}`, "DELETE"),
+    onSuccess: () => toast.success("Task deleted"),
+    onSettled: refresh,
+  });
 
-  const total = task.totalSeconds + (isRunning && running ? elapsedSeconds(running.startedAt, now) : 0);
-  const error = update.error ?? remove.error ?? start.error ?? stop.error;
+  const done = task.status === "COMPLETED";
+  const total = task.totalSeconds + (running ? elapsedSeconds(running, now) : 0);
 
   if (editing) {
     return (
-      <li className="card space-y-2 p-4">
-        <input className="input" aria-label="Title" value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} maxLength={200} />
+      <li className="card space-y-3 p-4">
+        <input
+          className="input font-medium"
+          aria-label="Title"
+          value={draft.title}
+          onChange={(e) => setDraft({ ...draft, title: e.target.value })}
+          maxLength={200}
+          autoFocus
+        />
         <textarea
-          className="input min-h-16"
+          className="input min-h-20 resize-y"
           aria-label="Description"
+          placeholder="Description"
           value={draft.description}
           onChange={(e) => setDraft({ ...draft, description: e.target.value })}
           maxLength={2000}
         />
-        {update.error && <p className="text-sm text-red-600">{update.error.message}</p>}
         <div className="flex justify-end gap-2">
           <button className="btn-ghost" onClick={() => setEditing(false)}>Cancel</button>
           <button className="btn-primary" onClick={() => update.mutate(draft)} disabled={!draft.title.trim() || update.isPending}>
-            Save
+            Save changes
           </button>
         </div>
       </li>
@@ -165,55 +256,59 @@ function TaskItem({ task }: { task: Task }) {
   }
 
   return (
-    <li className={`card p-4 ${isRunning ? "ring-2 ring-indigo-500/40" : ""}`}>
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
-        <div className="min-w-0 flex-1">
-          <h3 className={`font-medium ${task.status === "COMPLETED" ? "text-slate-500 line-through" : ""}`}>{task.title}</h3>
-          {task.description && <p className="mt-0.5 text-sm text-slate-600">{task.description}</p>}
-          <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-            <select
-              aria-label="Status"
-              value={task.status}
-              onChange={(e) => update.mutate({ status: e.target.value as Status })}
-              className={`rounded-full border-0 py-0.5 pr-7 pl-2.5 font-medium ${STATUS_STYLE[task.status]}`}
-            >
-              {Object.entries(STATUS_LABEL).map(([v, l]) => (
-                <option key={v} value={v}>{l}</option>
-              ))}
-            </select>
-            <span className="text-slate-500" title="Total time tracked">
-              ⏱ <span className="tabular-nums">{isRunning ? clock(total) : duration(total)}</span>
-            </span>
-          </div>
-        </div>
-        <div className="flex shrink-0 items-center gap-1">
-          {isRunning ? (
-            <button className="btn bg-red-600 text-white hover:bg-red-700" onClick={() => stop.mutate()} disabled={stop.isPending}>
-              ■ Stop
-            </button>
-          ) : (
-            <button
-              className="btn-secondary"
-              onClick={() => start.mutate()}
-              disabled={start.isPending || task.status === "COMPLETED"}
-              title={task.status === "COMPLETED" ? "Reopen the task to track time" : "Start tracking"}
-            >
-              ▶ Start
-            </button>
-          )}
-          <button className="btn-ghost" onClick={() => { setDraft({ title: task.title, description: task.description }); setEditing(true); }}>
-            Edit
-          </button>
-          <button
-            className="btn-danger"
-            onClick={() => confirm(`Delete "${task.title}" and its time logs?`) && remove.mutate()}
-            disabled={remove.isPending}
-          >
-            Delete
-          </button>
+    <li
+      className={`group card flex gap-3.5 p-4 transition sm:items-center ${
+        running ? "border-rose-200 ring-4 ring-rose-500/5" : "hover:border-slate-300"
+      } ${done ? "bg-slate-50/50" : ""}`}
+    >
+      <TimerButton
+        running={!!running}
+        disabled={busy || (done && !running)}
+        title={done ? "Reopen the task to track time" : undefined}
+        onClick={() => (running ? stop.mutate() : start.mutate(task.id))}
+      />
+      <div className="min-w-0 flex-1">
+        <h3 className={`font-medium leading-snug ${done ? "text-slate-400 line-through decoration-slate-300" : "text-slate-900"}`}>{task.title}</h3>
+        {task.description && <p className={`mt-0.5 line-clamp-2 text-sm ${done ? "text-slate-400" : "text-slate-500"}`}>{task.description}</p>}
+        <div className="mt-2.5 flex flex-wrap items-center gap-2">
+          <StatusSelect value={task.status} onChange={(status) => update.mutate({ status })} disabled={update.isPending} />
+          <span className="sm:hidden">
+            <TimeBadge seconds={total} running={!!running} />
+          </span>
         </div>
       </div>
-      {error && <p className="mt-2 text-sm text-red-600" role="alert">{error.message}</p>}
+      <div className="flex shrink-0 flex-col items-end justify-between gap-2 self-stretch">
+        <span className="hidden sm:block">
+          <TimeBadge seconds={total} running={!!running} />
+        </span>
+        <div className="flex items-center opacity-100 transition sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100">
+          <button
+            className="icon-btn"
+            aria-label="Edit task"
+            title="Edit"
+            onClick={() => {
+              setDraft({ title: task.title, description: task.description });
+              setEditing(true);
+            }}
+          >
+            <Pencil className="size-4" />
+          </button>
+          <DeleteButton onConfirm={() => remove.mutate()} label="Delete task" />
+        </div>
+      </div>
     </li>
+  );
+}
+
+function TimeBadge({ seconds, running }: { seconds: number; running: boolean }) {
+  return (
+    <span
+      className={`rounded-lg px-2 py-1 font-mono text-xs font-medium tabular-nums ${
+        running ? "bg-rose-50 text-rose-700" : seconds ? "bg-slate-100 text-slate-600" : "text-slate-400"
+      }`}
+      title="Total time tracked"
+    >
+      {running ? clock(seconds) : seconds ? duration(seconds) : "No time yet"}
+    </span>
   );
 }

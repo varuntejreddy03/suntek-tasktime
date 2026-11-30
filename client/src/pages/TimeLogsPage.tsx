@@ -1,7 +1,20 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { Clock, Pencil, Plus, X } from "lucide-react";
+import { toast } from "sonner";
 import { api, type Task, type TimeLog } from "../api";
-import { clock, duration, elapsedSeconds, fmtDate, fmtTime, toLocalInput, useNow, useRefresh } from "../lib";
+import { clock, duration, elapsedSeconds, fmtTime, startOfDay, toLocalInput, useNow, useRefresh } from "../lib";
+import { DeleteButton, EmptyState, PageHeader, Skeleton } from "../ui";
+
+const seconds = (l: TimeLog, now: number) =>
+  l.endedAt ? (new Date(l.endedAt).getTime() - new Date(l.startedAt).getTime()) / 1000 : elapsedSeconds(l.startedAt, now);
+
+function dayLabel(d: Date) {
+  const diff = Math.round((startOfDay().getTime() - startOfDay(d).getTime()) / 86_400_000);
+  if (diff === 0) return "Today";
+  if (diff === 1) return "Yesterday";
+  return d.toLocaleDateString([], { weekday: "long", day: "numeric", month: "short" });
+}
 
 export default function TimeLogsPage() {
   const [taskId, setTaskId] = useState("");
@@ -11,53 +24,75 @@ export default function TimeLogsPage() {
     queryKey: ["timeLogs", taskId],
     queryFn: () => api<{ timeLogs: TimeLog[] }>(`/time-logs${taskId ? `?taskId=${taskId}` : ""}`).then((r) => r.timeLogs),
   });
-  const hasRunning = logs.data?.some((l) => !l.endedAt) ?? false;
-  const now = useNow(hasRunning);
-  const total = (logs.data ?? []).reduce((s, l) => s + seconds(l, now), 0);
+  const now = useNow(logs.data?.some((l) => !l.endedAt) ?? false);
+  const list = logs.data ?? [];
+  const total = list.reduce((s, l) => s + seconds(l, now), 0);
+
+  // Group by the local day each session started.
+  const days = new Map<string, TimeLog[]>();
+  for (const l of list) {
+    const key = startOfDay(new Date(l.startedAt)).toISOString();
+    days.set(key, [...(days.get(key) ?? []), l]);
+  }
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-end gap-3">
-        <div className="min-w-48 flex-1">
-          <label className="label" htmlFor="filter-task">Task</label>
-          <select id="filter-task" className="input" value={taskId} onChange={(e) => setTaskId(e.target.value)}>
-            <option value="">All tasks</option>
-            {tasks.data?.map((t) => (
-              <option key={t.id} value={t.id}>{t.title}</option>
-            ))}
-          </select>
-        </div>
-        <div className="card px-4 py-2 text-sm">
-          <span className="text-slate-500">Total </span>
-          <strong className="tabular-nums">{duration(total)}</strong>
-          <span className="text-slate-500"> · {logs.data?.length ?? 0} sessions</span>
-        </div>
-        <button className="btn-secondary" onClick={() => setAdding(!adding)} disabled={!tasks.data?.length}>
-          + Add entry
-        </button>
-      </div>
+    <>
+      <PageHeader
+        title="Time logs"
+        subtitle={list.length ? `${duration(total)} across ${list.length} ${list.length === 1 ? "session" : "sessions"}` : "Every tracked session"}
+        actions={
+          <button className="btn-primary" onClick={() => setAdding(!adding)} disabled={!tasks.data?.length}>
+            {adding ? <X className="size-4" /> : <Plus className="size-4" />} {adding ? "Close" : "Add entry"}
+          </button>
+        }
+      />
 
       {adding && tasks.data && <AddEntry tasks={tasks.data} defaultTaskId={taskId} onDone={() => setAdding(false)} />}
 
-      {logs.isPending ? (
-        <p className="text-sm text-slate-500">Loading…</p>
-      ) : logs.isError ? (
-        <p className="text-sm text-red-600">{logs.error.message}</p>
-      ) : logs.data.length === 0 ? (
-        <div className="card p-8 text-center text-sm text-slate-500">No time tracked yet. Press ▶ Start on a task.</div>
-      ) : (
-        <ul className="card divide-y divide-slate-100">
-          {logs.data.map((l) => (
-            <LogRow key={l.id} log={l} now={now} />
+      <div className="mb-4 flex items-center gap-2">
+        <select className="input w-auto max-w-full pr-8" value={taskId} onChange={(e) => setTaskId(e.target.value)} aria-label="Filter by task">
+          <option value="">All tasks</option>
+          {tasks.data?.map((t) => (
+            <option key={t.id} value={t.id}>{t.title}</option>
           ))}
-        </ul>
+        </select>
+        {taskId && (
+          <button className="btn-ghost" onClick={() => setTaskId("")}>
+            Clear
+          </button>
+        )}
+      </div>
+
+      {logs.isPending ? (
+        <Skeleton />
+      ) : logs.isError ? (
+        <p className="text-sm text-rose-600">{logs.error.message}</p>
+      ) : list.length === 0 ? (
+        <EmptyState icon={Clock} title="No time tracked yet">
+          Press ▶ on a task to start the timer, or add an entry by hand.
+        </EmptyState>
+      ) : (
+        <div className="space-y-6">
+          {[...days.entries()].map(([day, items]) => (
+            <section key={day}>
+              <div className="mb-2 flex items-baseline justify-between px-1">
+                <h2 className="text-sm font-semibold text-slate-900">{dayLabel(new Date(day))}</h2>
+                <span className="font-mono text-xs font-medium text-slate-500 tabular-nums">
+                  {duration(items.reduce((s, l) => s + seconds(l, now), 0))}
+                </span>
+              </div>
+              <ul className="card divide-y divide-slate-100">
+                {items.map((l) => (
+                  <LogRow key={l.id} log={l} now={now} />
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
       )}
-    </div>
+    </>
   );
 }
-
-const seconds = (l: TimeLog, now: number) =>
-  l.endedAt ? (new Date(l.endedAt).getTime() - new Date(l.startedAt).getTime()) / 1000 : elapsedSeconds(l.startedAt, now);
 
 function LogRow({ log, now }: { log: TimeLog; now: number }) {
   const refresh = useRefresh();
@@ -70,60 +105,71 @@ function LogRow({ log, now }: { log: TimeLog; now: number }) {
         startedAt: new Date(start).toISOString(),
         ...(end && { endedAt: new Date(end).toISOString() }),
       }),
-    onSuccess: () => setEditing(false),
+    onSuccess: () => {
+      setEditing(false);
+      toast.success("Entry updated");
+    },
     onSettled: refresh,
   });
-  const remove = useMutation({ mutationFn: () => api(`/time-logs/${log.id}`, "DELETE"), onSettled: refresh });
+  const remove = useMutation({
+    mutationFn: () => api(`/time-logs/${log.id}`, "DELETE"),
+    onSuccess: () => toast.success("Entry deleted"),
+    onSettled: refresh,
+  });
+  const running = !log.endedAt;
 
   return (
-    <li className="p-3 sm:px-4">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+    <li className="group px-4 py-3">
+      <div className="flex items-center gap-3">
+        <span className={`h-9 w-1 shrink-0 rounded-full ${running ? "bg-rose-500" : "bg-indigo-500/70"}`} />
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium">{log.task.title}</p>
+          <p className="truncate text-sm font-medium text-slate-900">{log.task.title}</p>
           <p className="text-xs text-slate-500">
-            {fmtDate(log.startedAt)} · {fmtTime(log.startedAt)} – {log.endedAt ? fmtTime(log.endedAt) : <span className="font-medium text-indigo-600">running</span>}
+            {fmtTime(log.startedAt)} – {running ? <span className="font-medium text-rose-600">now</span> : fmtTime(log.endedAt!)}
           </p>
         </div>
-        <span className="font-mono text-sm tabular-nums">{log.endedAt ? duration(seconds(log, now)) : clock(seconds(log, now))}</span>
-        <div className="flex gap-1">
-          <button className="btn-ghost py-1" onClick={() => setEditing(!editing)}>Edit</button>
-          <button className="btn-danger py-1" onClick={() => confirm("Delete this time entry?") && remove.mutate()} disabled={remove.isPending}>
-            Delete
+        <span className={`font-mono text-sm font-medium tabular-nums ${running ? "text-rose-600" : "text-slate-700"}`}>
+          {running ? clock(seconds(log, now)) : duration(seconds(log, now))}
+        </span>
+        <div className="flex items-center opacity-100 transition sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100">
+          <button className="icon-btn" onClick={() => setEditing(!editing)} aria-label="Edit entry" title="Edit">
+            <Pencil className="size-4" />
           </button>
+          <DeleteButton onConfirm={() => remove.mutate()} label="Delete entry" />
         </div>
       </div>
       {editing && (
-        <div className="mt-3 flex flex-wrap items-end gap-2">
-          <div>
+        <div className="mt-3 flex flex-wrap items-end gap-2 rounded-xl bg-slate-50 p-3 sm:ml-4">
+          <div className="min-w-44 flex-1">
             <label className="label">Start</label>
             <input type="datetime-local" className="input" value={start} onChange={(e) => setStart(e.target.value)} />
           </div>
-          {log.endedAt && (
-            <div>
+          {!running && (
+            <div className="min-w-44 flex-1">
               <label className="label">End</label>
               <input type="datetime-local" className="input" value={end} onChange={(e) => setEnd(e.target.value)} />
             </div>
           )}
+          <button className="btn-ghost" onClick={() => setEditing(false)}>Cancel</button>
           <button className="btn-primary" onClick={() => update.mutate()} disabled={update.isPending}>Save</button>
         </div>
       )}
-      {(update.error ?? remove.error) && <p className="mt-2 text-sm text-red-600">{(update.error ?? remove.error)!.message}</p>}
     </li>
   );
 }
 
 function AddEntry({ tasks, defaultTaskId, onDone }: { tasks: Task[]; defaultTaskId: string; onDone: () => void }) {
   const refresh = useRefresh();
-  const hourAgo = new Date(Date.now() - 3600_000);
-  const [form, setForm] = useState({ taskId: defaultTaskId || tasks[0].id, start: toLocalInput(hourAgo), end: toLocalInput(new Date()) });
+  const [form, setForm] = useState({
+    taskId: defaultTaskId || tasks[0].id,
+    start: toLocalInput(new Date(Date.now() - 3600_000)),
+    end: toLocalInput(new Date()),
+  });
   const create = useMutation({
     mutationFn: () =>
-      api("/time-logs", "POST", {
-        taskId: form.taskId,
-        startedAt: new Date(form.start).toISOString(),
-        endedAt: new Date(form.end).toISOString(),
-      }),
+      api("/time-logs", "POST", { taskId: form.taskId, startedAt: new Date(form.start).toISOString(), endedAt: new Date(form.end).toISOString() }),
     onSuccess: () => {
+      toast.success("Entry added");
       refresh();
       onDone();
     },
@@ -133,8 +179,8 @@ function AddEntry({ tasks, defaultTaskId, onDone }: { tasks: Task[]; defaultTask
     create.mutate();
   };
   return (
-    <form onSubmit={onSubmit} className="card flex flex-wrap items-end gap-3 p-4">
-      <div className="min-w-48 flex-1">
+    <form onSubmit={onSubmit} className="card mb-6 grid gap-3 p-4 sm:grid-cols-[1fr_auto_auto_auto] sm:items-end">
+      <div>
         <label className="label" htmlFor="add-task">Task</label>
         <select id="add-task" className="input" value={form.taskId} onChange={(e) => setForm({ ...form, taskId: e.target.value })}>
           {tasks.map((t) => (
@@ -151,7 +197,6 @@ function AddEntry({ tasks, defaultTaskId, onDone }: { tasks: Task[]; defaultTask
         <input id="add-end" type="datetime-local" className="input" value={form.end} onChange={(e) => setForm({ ...form, end: e.target.value })} required />
       </div>
       <button className="btn-primary" disabled={create.isPending}>Save entry</button>
-      {create.error && <p className="w-full text-sm text-red-600">{create.error.message}</p>}
     </form>
   );
 }
