@@ -8,14 +8,21 @@ I used Claude Code to plan and implement the initial version, and OpenAI Codex t
 - **Codex (OpenAI)**: light-theme UI, logout cache fix, browser and API verification, time-log validation, and submission documentation.
 - **OpenRouter (`openai/gpt-4o-mini`)**: the in-app AI feature that turns rough task text into a clear title and description.
 
-## Development prompts and excerpts
+## Development prompts
 
-- **Claude Code.** I shared the full assignment brief and asked for a build plan covering the stack, data model, API, time tracking, summary, and deployment.
-- **Claude Code.** I asked it to build the app and use OpenRouter for AI task suggestions.
-- **Codex.** “claude did the task ui not good make light theme not dark fix ui”
-- **Codex.** “logout not working check one's”
-- **Codex.** I shared the assignment checklist and asked for verification of the app, the deliverables, and how to disclose AI usage.
-- **Codex.** I asked it to deploy the frontend, API, and database on an Ubuntu VPS, connect both hostnames, and verify the public demo account.
+The prompts below are paraphrased for readability.
+
+### Claude Code
+
+- Review the assignment brief and propose an implementation plan covering the tech stack, data model, authentication, API, time tracking, daily summaries, and deployment.
+- Build the full-stack application and use OpenRouter to suggest an editable title and description from a rough task note.
+
+### OpenAI Codex
+
+- Improve the task interface and switch it to a light theme.
+- Investigate why logout is failing and fix the sign-out flow.
+- Verify the app and deliverables against the assignment requirements, identify remaining gaps, and document how AI was used.
+- Deploy the frontend, API, and PostgreSQL on an Ubuntu VPS alongside existing services. Configure the public hostname and HTTPS, and verify that the demo account works.
 
 ## Design and verification
 
