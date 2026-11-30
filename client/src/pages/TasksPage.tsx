@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ListTodo, Pencil, Plus, Search, Sparkles, X } from "lucide-react";
+import { ListTodo, Pencil, Plus, Search, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, type Status, type Task } from "../api";
 import { clock, duration, elapsedSeconds, useActiveTimer, useNow, useRefresh, useTimerActions } from "../lib";
@@ -132,7 +132,6 @@ function QuickAdd() {
         onKeyDown={onKey}
       >
         <div className="flex items-center gap-2 border-b border-indigo-100 bg-indigo-50/60 px-4 py-2.5 text-xs font-medium text-indigo-700">
-          <Sparkles className="size-3.5" />
           {draft.source === "ai" ? "AI suggestion. Edit anything before saving." : "Review your task"}
           <span className="ml-auto truncate font-normal text-indigo-500">from “{text}”</span>
         </div>
@@ -178,11 +177,11 @@ function QuickAdd() {
   return (
     <form onSubmit={onSubmit} className="card flex flex-col gap-2 p-2 sm:flex-row sm:items-center">
       <div className="relative flex-1">
-        <Sparkles className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-indigo-400" />
+        <Plus className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-slate-400" />
         <input
           ref={inputRef}
           className="w-full rounded-xl bg-transparent py-3 pr-3 pl-10 text-[15px] outline-none placeholder:text-slate-400"
-          placeholder="What do you need to do? e.g. “follow up with designer”"
+          placeholder="Add a task, e.g. follow up with designer"
           aria-label="New task"
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -194,7 +193,7 @@ function QuickAdd() {
           Add as typed
         </button>
         <button className="btn-primary flex-1 sm:flex-none" disabled={!text.trim() || suggest.isPending}>
-          {suggest.isPending ? <Spinner /> : <Sparkles className="size-4" />}
+          {suggest.isPending && <Spinner />}
           {suggest.isPending ? "Thinking…" : "Create with AI"}
         </button>
       </div>

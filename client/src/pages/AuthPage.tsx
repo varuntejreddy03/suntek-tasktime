@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ChartColumn, Sparkles, Timer } from "lucide-react";
+import { ChartColumn, ListTodo, Timer } from "lucide-react";
 import { api, type User } from "../api";
 import { Spinner } from "../ui";
 
@@ -9,7 +9,7 @@ import { Spinner } from "../ui";
 const DEMO = { email: "demo@tasktime.dev", password: "Demo@12345" };
 
 const FEATURES = [
-  { icon: Sparkles, title: "Write tasks how you think them", text: "AI turns “follow up with designer” into a clear, actionable task." },
+  { icon: ListTodo, title: "Write tasks how you think them", text: "AI turns “follow up with designer” into a clear, actionable task." },
   { icon: Timer, title: "One-click time tracking", text: "Start and stop a live timer on any task. Every session is logged." },
   { icon: ChartColumn, title: "See where your day went", text: "A daily summary and weekly chart of your focused time." },
 ];
@@ -101,7 +101,7 @@ export default function AuthPage({ mode }: { mode: "login" | "signup" }) {
                 <span className="h-px flex-1 bg-slate-200" /> or <span className="h-px flex-1 bg-slate-200" />
               </div>
               <button className="btn-secondary w-full py-2.5" onClick={() => submit.mutate(DEMO)} disabled={submit.isPending}>
-                <Sparkles className="size-4 text-indigo-500" /> Try the demo account
+                Try the demo account
               </button>
             </>
           )}
