@@ -1,0 +1,8 @@
+{
+  "name": "tasktime",
+  "private": true,
+  "scripts": {
+    "build": "npm ci --prefix client --include=dev && npm run build --prefix client && npm ci --prefix server --include=dev && npm run build --prefix server",
+    "start": "npm start --prefix server"
+  }
+}
