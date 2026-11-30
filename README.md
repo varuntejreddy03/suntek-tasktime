@@ -1,10 +1,10 @@
-# ⏱ Tasktime: Task & Time Tracker
+# Tasktime
 
 Manage tasks, track time with a live start/stop timer, and see a daily productivity summary. Type tasks the way you think them ("follow up with designer") and let AI turn them into a clear title and description.
 
-**Live demo:** Pending deployment.
-
-**Test login:** `demo@tasktime.dev` / `Demo@12345`, or click **Try the demo account** on the login page. It has a week of sample data; you can also sign up your own account.
+- **Live app** — [suntek.varuntej.in](https://suntek.varuntej.in)
+- **API health** — [suntekapi.varuntej.in/api/health](https://suntekapi.varuntej.in/api/health)
+- **Reviewer access** — Select **Try the demo account** to explore sample tasks and time logs, or create an account for a separate workspace. The demo login is `demo@tasktime.dev` / `Demo@12345`.
 
 ## Features
 
@@ -33,7 +33,7 @@ Manage tasks, track time with a live start/stop timer, and see a daily productiv
 | Backend | Node.js, Express 5, TypeScript, Zod validation |
 | Database | PostgreSQL with Prisma ORM |
 | AI | OpenRouter chat completions with a JSON-schema response format |
-| Deployment target | Render (one service for the API and the built frontend), Neon Postgres |
+| Live deployment | Ubuntu VPS, Docker Compose, Nginx, Traefik |
 
 ## API
 
@@ -85,32 +85,27 @@ Prerequisites: Node 22.22 or later and a PostgreSQL database (local, Docker or [
 ```bash
 # 1. Server
 cd server
-npm install
-cp .env.example .env        # then fill in DATABASE_URL and OPENROUTER_API_KEY
-npx prisma migrate dev      # creates tables
+npm ci
+cp .env.example .env        # set DATABASE_URL and optionally OPENROUTER_API_KEY
+npx prisma migrate dev      # applies database migrations
 npm run seed                # optional: demo@tasktime.dev / Demo@12345
 npm run dev                 # API on http://localhost:4000
 
-# 2. Client (second terminal)
+# 2. Client (from the repo root in a second terminal)
 cd client
-npm install
+npm ci
 npm run dev                 # http://localhost:5173, proxies /api to :4000
 ```
 
 Postgres via Docker: `docker run -d -p 5432:5432 -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=tasktracker postgres:17-alpine`
 
-Run the tests (they need a running database): `cd server && npm test`
+From the repository root, run `npm test --prefix server` for the API integration tests and `npm run build` for a production build. The tests use the database from `server/.env`.
 
 The AI key is optional. Without one, the suggest endpoint returns the fallback.
 
-## Deployment (Render + Neon)
+## Deployment
 
-1. Create a Neon project and copy its connection string.
-2. On Render, choose **New → Blueprint** and point it at this repo. `render.yaml` defines the service.
-3. Set `DATABASE_URL` in Render. Set `OPENROUTER_API_KEY` if you want to enable live AI suggestions.
-4. Render runs `npm run build`, which builds the client and the server. On start, it runs `prisma migrate deploy`, then starts the server.
-5. Seed the demo account once by running `cd server && DATABASE_URL=<neon url> npm run seed` from your machine.
-6. Verify the deployed auth and timer flows, then replace the live demo status above with the deployed URL.
+The live app runs on an Ubuntu VPS. Docker Compose runs Nginx, Express, and PostgreSQL. Traefik terminates HTTPS for the app and API domains. The frontend proxies its own `/api` requests to Express so session cookies stay same-origin. Prisma applies migrations before the API starts, and PostgreSQL stays on the private Compose network.
 
 ## AI usage
 
