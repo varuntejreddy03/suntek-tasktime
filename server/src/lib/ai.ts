@@ -35,7 +35,7 @@ export async function suggestTask(input: string): Promise<TaskSuggestion> {
         "X-Title": "Task & Time Tracker",
       },
       body: JSON.stringify({
-        model: process.env.OPENROUTER_MODEL || "openai/gpt-4o-mini",
+        model: process.env.OPENROUTER_MODEL || "openrouter/free",
         messages: [
           { role: "system", content: SYSTEM_PROMPT },
           { role: "user", content: input },
@@ -53,8 +53,9 @@ export async function suggestTask(input: string): Promise<TaskSuggestion> {
             },
           },
         },
+        reasoning: { enabled: false },
         temperature: 0.3,
-        max_tokens: 300,
+        max_tokens: 600,
       }),
       signal: AbortSignal.timeout(15_000),
     });

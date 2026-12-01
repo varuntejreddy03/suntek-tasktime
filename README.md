@@ -11,7 +11,7 @@ Manage tasks, track time with a live start/stop timer, and see a daily productiv
 - **Auth**: sign up, log in and log out. Passwords are hashed with scrypt. Sessions are stored server-side and referenced by an httpOnly cookie, so logging out revokes the session immediately.
 - **Data isolation**: every query is scoped to the logged-in user. Another user's task or log returns `404`, so nobody can tell whether it exists.
 - **Tasks**: create, view, edit and delete tasks, set the status (Pending, In progress, Completed), filter by status.
-- **AI task suggestions**: "Create with AI" rewrites rough input into a clear title and description through OpenRouter (`openai/gpt-4o-mini` by default). You can edit the suggestion before saving or use "Add as typed." If the AI is unavailable, the app falls back to a tidied version of your text.
+- **AI task suggestions**: "Create with AI" rewrites rough input into a clear title and description through OpenRouter’s free-model router (`openrouter/free`). You can edit the suggestion before saving or use "Add as typed." If the AI is unavailable, the app falls back to a tidied version of your text.
 - **Real-time time tracking**:
   - Start and stop each task, with a live `hh:mm:ss` timer on Focus, a timer dock on other pages, and elapsed time in the browser tab title.
   - The timer survives page refreshes.

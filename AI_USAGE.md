@@ -6,7 +6,7 @@ I used Claude Code to plan and implement the initial version, and OpenAI Codex t
 
 - **Claude Code (Anthropic)**: planning, scaffolding, implementation, initial API tests, and initial documentation.
 - **Codex (OpenAI)**: light-theme UI, logout cache fix, browser and API verification, time-log validation, and submission documentation.
-- **OpenRouter (`openai/gpt-4o-mini`)**: the in-app AI feature that turns rough task text into a clear title and description.
+- **OpenRouter (`openrouter/free`)**: routes the in-app task suggestion requests to an available free model that supports structured output.
 
 ## Development prompts
 

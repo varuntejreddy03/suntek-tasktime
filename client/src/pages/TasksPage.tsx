@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useAutoAnimate } from "@formkit/auto-animate/react";
 import confetti from "canvas-confetti";
-import { Check, ListTodo, Pencil, Plus, Search, Sparkles, X } from "lucide-react";
+import { Check, ListTodo, Pencil, Plus, Search, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, type Status, type Task } from "../api";
 import { clock, duration, elapsedSeconds, useActiveTimer, useNow, useRefresh, useTimerActions } from "../lib";
@@ -208,7 +208,7 @@ function QuickAdd() {
           Add as typed
         </button>
         <button className="btn-primary flex-1 sm:flex-none" disabled={!text.trim() || suggest.isPending}>
-          {suggest.isPending ? <Spinner /> : <Sparkles className="size-4" />}
+          {suggest.isPending && <Spinner />}
           {suggest.isPending ? "Thinking…" : "Create with AI"}
         </button>
       </div>
