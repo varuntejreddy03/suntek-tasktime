@@ -1,4 +1,5 @@
 import type { Request, Response } from "express";
+import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "../../db";
 import { HttpError } from "../../middleware";
@@ -22,18 +23,14 @@ export async function findOwnTask(userId: string, id: string) {
   return task;
 }
 
-// Seconds from finished logs per task; the client adds the live elapsed time of a running timer.
+// Seconds from finished logs per task, summed in Postgres; the client adds the live elapsed time of a running timer.
 async function totalsFor(userId: string, taskId?: string) {
-  const rows = await prisma.timeLog.findMany({
-    where: { userId, endedAt: { not: null }, ...(taskId && { taskId }) },
-    select: { taskId: true, startedAt: true, endedAt: true },
-  });
-  // ponytail: sums in JS; move to a SQL SUM if a user ever has tens of thousands of logs.
-  const totals = new Map<string, number>();
-  for (const r of rows) {
-    totals.set(r.taskId, (totals.get(r.taskId) ?? 0) + (r.endedAt!.getTime() - r.startedAt.getTime()) / 1000);
-  }
-  return totals;
+  const rows = await prisma.$queryRaw<{ taskId: string; seconds: number }[]>`
+    SELECT "taskId", EXTRACT(EPOCH FROM SUM("endedAt" - "startedAt"))::float8 AS seconds
+    FROM "TimeLog"
+    WHERE "userId" = ${userId} AND "endedAt" IS NOT NULL ${taskId ? Prisma.sql`AND "taskId" = ${taskId}` : Prisma.empty}
+    GROUP BY "taskId"`;
+  return new Map(rows.map((r) => [r.taskId, r.seconds]));
 }
 
 export async function listTasks(req: Request, res: Response) {

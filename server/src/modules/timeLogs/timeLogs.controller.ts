@@ -19,6 +19,19 @@ const updateSchema = z
   .object({ startedAt: timestamp.optional(), endedAt: timestamp.optional() })
   .refine((d) => d.startedAt || d.endedAt, "Nothing to update");
 
+/**
+ * 409 if [startedAt, endedAt) overlaps another of the user's logs, so the same minute is never counted twice.
+ * A running log (endedAt null) counts as running until now.
+ */
+async function assertNoOverlap(userId: string, startedAt: Date, endedAt: Date | null, exceptId?: string) {
+  // ponytail: app-level check; a Postgres exclusion constraint on tstzrange would also close the race between two writes.
+  const clash = await prisma.timeLog.findFirst({
+    where: { userId, ...(exceptId && { id: { not: exceptId } }), ...overlaps(startedAt, endedAt ?? undefined) },
+    include: withTask,
+  });
+  if (clash) throw new HttpError(409, `Overlaps another time entry on “${clash.task.title}”`);
+}
+
 async function findOwnLog(userId: string, id: string) {
   const log = await prisma.timeLog.findFirst({ where: { id, userId } });
   if (!log) throw new HttpError(404, "Time log not found");
@@ -71,6 +84,7 @@ export async function listTimeLogs(req: Request, res: Response) {
 export async function createTimeLog(req: Request, res: Response) {
   const data = createSchema.parse(req.body);
   await findOwnTask(req.userId, data.taskId);
+  await assertNoOverlap(req.userId, data.startedAt, data.endedAt);
   const timeLog = await prisma.timeLog.create({ data: { ...data, userId: req.userId }, include: withTask });
   res.status(201).json({ timeLog });
 }
@@ -82,6 +96,7 @@ export async function updateTimeLog(req: Request<{ id: string }>, res: Response)
   const endedAt = data.endedAt ?? log.endedAt;
   if (endedAt && endedAt <= startedAt) throw new HttpError(400, "End must be after start");
   if ((endedAt ?? startedAt).getTime() > Date.now() + 60_000) throw new HttpError(400, "Time can't be in the future");
+  await assertNoOverlap(req.userId, startedAt, endedAt, log.id);
   const timeLog = await prisma.timeLog.update({ where: { id: log.id }, data: { startedAt, endedAt }, include: withTask });
   res.json({ timeLog });
 }

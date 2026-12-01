@@ -21,7 +21,7 @@ Manage tasks, track time with a live start/stop timer, and see a daily productiv
   - The timer survives page refreshes.
   - Starting a task stops whatever else was running, and a database partial unique index guarantees at most one running timer per user.
   - Starting a pending task moves it to In progress. Completing a task stops its timer.
-- **Time logs**: every session is stored. You can view all logs, filter them by task, add manual entries, edit start and end times, and delete entries. Total time is shown per task.
+- **Time logs**: every session is stored. You can view all logs, filter them by task, add manual entries, edit start and end times, and delete entries. Entries can't overlap (409), so no minute is counted twice. Per-task totals are summed in PostgreSQL.
 - **Daily summary** (in your local time zone):
   - total time tracked and the tasks worked on, with time and sessions for each
   - tasks completed today
@@ -106,7 +106,7 @@ All routes are under `/api`. Health, signup, login, and logout are public. The r
 | POST | `/timer/stop` | Stops the running timer. 409 if none is running |
 | GET | `/timer/active` | The running time log, or `null` |
 | GET | `/time-logs?taskId=&from=&to=` | Logs, newest first. Optional dates are ISO 8601 timestamps |
-| POST | `/time-logs` | Manual entry `{taskId, startedAt, endedAt}` → 201 |
+| POST | `/time-logs` | Manual entry `{taskId, startedAt, endedAt}` → 201. 409 if it overlaps another entry |
 | PATCH / DELETE | `/time-logs/:id` | Edit or delete a log |
 | GET | `/summary?from=&to=` | Daily summary for any window up to 31 days |
 
@@ -127,7 +127,7 @@ server/
   src/middleware.ts     requireAuth, error handler
   src/modules/          auth, tasks, timeLogs, summary (routes + controllers)
   src/lib/              password/session helpers, AI client, time math
-  src/api.test.ts       end-to-end tests
+  src/api.test.ts       end-to-end tests (6): auth, isolation, timer, overlaps, midnight split, demo reset, AI fallback
 ```
 
 ## Local development
@@ -179,6 +179,8 @@ flowchart TB
 1. **Build and test**: build the frontend and API, apply migrations to a temporary PostgreSQL, and run the integration tests. Pull requests stop here.
 2. **Deploy**: SSH to the VPS with a deploy key that is restricted on the server to [`deploy/tasktime-deploy.sh`](deploy/tasktime-deploy.sh). The key cannot open a shell; it can only ask for one commit to be deployed. The script downloads exactly that commit, swaps in `client/` and `server/`, and rebuilds only the `api` and `web` containers while the database keeps running. If the new containers don't pass their health checks, it restores the previous code.
 3. **Smoke test**: check `/api/health`, the frontend, and the demo login on the live URL.
+
+The server's own config (Compose, Dockerfile, Nginx, Traefik route) is versioned in [`deploy/vps/`](deploy/vps/README.md) with steps to rebuild the server from scratch.
 
 Deploys run one at a time, and the server's host key is pinned. Secrets (`VPS_SSH_KEY`, `VPS_KNOWN_HOSTS`, `VPS_HOST`) live in GitHub; the database password and OpenRouter key stay on the VPS.
 

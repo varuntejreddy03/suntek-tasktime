@@ -1,0 +1,18 @@
+http:
+  routers:
+    flymeds-suntek-frontend:
+      rule: 'Host(`suntek.varuntej.in`)'
+      entryPoints: [https]
+      service: flymeds-site@docker
+      tls:
+        certResolver: letsencrypt
+    flymeds-suntek-redirect:
+      rule: 'Host(`suntek.varuntej.in`)'
+      entryPoints: [http]
+      service: flymeds-site@docker
+      middlewares: [flymeds-suntek-https]
+  middlewares:
+    flymeds-suntek-https:
+      redirectScheme:
+        scheme: https
+        permanent: true
