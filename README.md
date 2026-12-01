@@ -40,6 +40,53 @@ Manage tasks, track time with a live start/stop timer, and see a daily productiv
 | AI | OpenRouter chat completions with a JSON-schema response format |
 | Live deployment | Ubuntu VPS, Docker Compose, Nginx, Traefik |
 
+## Architecture
+
+Nginx serves the React app and forwards `/api` on the same domain, so the session cookie is first-party: no CORS and no cross-site cookie issues. Only the API talks to the database and to OpenRouter.
+
+```mermaid
+flowchart TB
+    browser["<b>Browser</b><br/>React + Vite<br/>ticks the live timer every second"]
+    traefik["<b>Traefik</b> (existing proxy)<br/>HTTPS for suntek.varuntej.in"]
+    openrouter["<b>OpenRouter</b><br/>AI task suggestions<br/>15 s timeout, then fallback"]
+
+    subgraph vps["VPS · Docker Compose"]
+        nginx["<b>Nginx</b> · web container<br/>serves the React build"]
+        api["<b>Express 5 API</b> · api container<br/>auth, Zod validation, timers, summaries"]
+        db[("<b>PostgreSQL 16</b> · db container<br/>users, sessions, tasks, time logs")]
+    end
+
+    browser -- HTTPS --> traefik
+    traefik -- HTTP --> nginx
+    nginx -- "/api/*" --> api
+    api -- Prisma --> db
+    api -- HTTPS --> openrouter
+
+    classDef accent fill:#e1f2e9,stroke:#11634d,stroke-width:2px,color:#162723
+    class nginx accent
+```
+
+### Request flow: starting a timer
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant B as Browser
+    participant A as Express API
+    participant D as PostgreSQL
+    B->>A: POST /api/tasks/:id/timer/start (session cookie)
+    A->>D: Find session by token hash
+    A->>D: Find task WHERE id AND userId
+    alt Task not found or not yours
+        A-->>B: 404 Task not found
+    else Task found
+        A->>D: Transaction: close any open log, set task In progress, insert log (startedAt = now)
+        Note over D: Partial unique index:<br/>one open log per user
+        A-->>B: 201 with the time log
+        B->>B: Show now − startedAt, tick every second
+    end
+```
+
 ## API
 
 All routes are under `/api`. Health, signup, login, and logout are public. The remaining routes require a session cookie.
@@ -110,7 +157,24 @@ The AI key is optional. Without one, the suggest endpoint returns the fallback.
 
 ## Deployment
 
-Every push to `main` deploys automatically through GitHub Actions ([ci.yml](.github/workflows/ci.yml)):
+Every push to `main` deploys automatically through GitHub Actions ([ci.yml](.github/workflows/ci.yml)). Only a tested, healthy build stays live:
+
+```mermaid
+flowchart TB
+    push([Push to main]) --> build["<b>Build and test</b><br/>temporary Postgres, migrations, API tests"]
+    build --> pass{Tests pass?}
+    pass -- no --> stop["<b>Stop</b>: nothing deployed<br/>pull requests also stop here"]
+    pass -- yes --> ssh["<b>SSH with the locked deploy key</b><br/>can only run tasktime-deploy &lt;sha&gt;"]
+    ssh --> rebuild["<b>Download that commit</b><br/>rebuild api + web, database keeps running"]
+    rebuild --> healthy{Healthy?}
+    healthy -- no --> rollback["<b>Roll back</b><br/>previous code restored, job fails"]
+    healthy -- yes --> smoke["<b>Smoke test the live site</b><br/>health, frontend, demo login"]
+
+    classDef accent fill:#e1f2e9,stroke:#11634d,stroke-width:2px,color:#162723
+    classDef bad fill:#fdecec,stroke:#b42318,color:#162723
+    class smoke accent
+    class stop,rollback bad
+```
 
 1. **Build and test**: build the frontend and API, apply migrations to a temporary PostgreSQL, and run the integration tests. Pull requests stop here.
 2. **Deploy**: SSH to the VPS with a deploy key that is restricted on the server to [`deploy/tasktime-deploy.sh`](deploy/tasktime-deploy.sh). The key cannot open a shell; it can only ask for one commit to be deployed. The script downloads exactly that commit, swaps in `client/` and `server/`, and rebuilds only the `api` and `web` containers while the database keeps running. If the new containers don't pass their health checks, it restores the previous code.
