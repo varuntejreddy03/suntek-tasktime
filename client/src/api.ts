@@ -37,9 +37,3 @@ export async function api<T>(path: string, method = "GET", body?: unknown): Prom
   if (!res.ok) throw new ApiError(res.status, data.issues?.[0]?.message ?? data.error ?? `Request failed (${res.status})`);
   return data as T;
 }
-
-export const STATUS_LABEL: Record<Status, string> = {
-  PENDING: "Pending",
-  IN_PROGRESS: "In progress",
-  COMPLETED: "Completed",
-};

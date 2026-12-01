@@ -92,5 +92,3 @@ export function toLocalInput(iso: string | Date) {
 }
 
 export const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-export const fmtDate = (iso: string | Date) =>
-  new Date(iso).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
