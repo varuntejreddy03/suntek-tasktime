@@ -57,3 +57,44 @@ jobs:
             server/package-lock.json
             server/prisma/schema.prisma
             server/prisma/migrations/
+
+  deploy:
+    name: Deploy to production
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: production
+      url: https://suntek.varuntej.in
+    # One deploy at a time; a newer push waits instead of cancelling a half-finished deploy.
+    concurrency:
+      group: production
+      cancel-in-progress: false
+    steps:
+      - name: Deploy this commit to the VPS
+        env:
+          SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          HOST: ${{ secrets.VPS_HOST }}
+        # The key is restricted on the server to /usr/local/bin/tasktime-deploy (see deploy/),
+        # which downloads exactly this commit, rebuilds api + web, and rolls back if unhealthy.
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes "root@$HOST" "$GITHUB_SHA"
+
+      - name: Smoke test the live site
+        run: |
+          for i in $(seq 1 10); do
+            curl -fsS https://suntek.varuntej.in/api/health && break
+            [ "$i" = 10 ] && exit 1
+            sleep 6
+          done
+          curl -fsS -o /dev/null https://suntek.varuntej.in/
+          code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' \
+            -d '{"email":"demo@tasktime.dev","password":"Demo@12345"}' https://suntek.varuntej.in/api/auth/login)
+          echo "demo login: $code"
+          [ "$code" = 200 ]

@@ -110,7 +110,13 @@ The AI key is optional. Without one, the suggest endpoint returns the fallback.
 
 ## Deployment
 
-GitHub Actions builds the app and runs integration tests against a temporary PostgreSQL database on pushes and pull requests targeting `main`. Successful pushes to `main` publish the `tasktime-production` artifact. Deployment to the VPS is manual.
+Every push to `main` deploys automatically through GitHub Actions ([ci.yml](.github/workflows/ci.yml)):
+
+1. **Build and test**: build the frontend and API, apply migrations to a temporary PostgreSQL, and run the integration tests. Pull requests stop here.
+2. **Deploy**: SSH to the VPS with a deploy key that is restricted on the server to [`deploy/tasktime-deploy.sh`](deploy/tasktime-deploy.sh). The key cannot open a shell; it can only ask for one commit to be deployed. The script downloads exactly that commit, swaps in `client/` and `server/`, and rebuilds only the `api` and `web` containers while the database keeps running. If the new containers don't pass their health checks, it restores the previous code.
+3. **Smoke test**: check `/api/health`, the frontend, and the demo login on the live URL.
+
+Deploys run one at a time, and the server's host key is pinned. Secrets (`VPS_SSH_KEY`, `VPS_KNOWN_HOSTS`, `VPS_HOST`) live in GitHub; the database password and OpenRouter key stay on the VPS.
 
 The live app runs on an Ubuntu VPS. Docker Compose runs Nginx, Express, and PostgreSQL. Traefik terminates HTTPS for `suntek.varuntej.in`. Nginx proxies `/api` requests to Express so session cookies stay same-origin. Prisma applies migrations before the API starts, and PostgreSQL stays on the private Compose network.
 
