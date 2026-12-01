@@ -2,6 +2,7 @@ import type { Request, Response } from "express";
 import { z } from "zod";
 import { prisma } from "../../db";
 import { HttpError } from "../../middleware";
+import { DEMO, resetDemoIfStale } from "../../lib/demo";
 import {
   SESSION_COOKIE,
   SESSION_MS,
@@ -55,6 +56,7 @@ export async function signup(req: Request, res: Response) {
 
 export async function login(req: Request, res: Response) {
   const data = loginSchema.parse(req.body);
+  if (data.email === DEMO.email) await resetDemoIfStale(prisma);
   const user = await prisma.user.findUnique({ where: { email: data.email } });
   if (!user || !(await verifyPassword(data.password, user.passwordHash))) {
     throw new HttpError(401, "Invalid email or password");

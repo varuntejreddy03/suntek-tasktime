@@ -6,6 +6,7 @@ import type { Server } from "node:http";
 import { app } from "./app";
 import { prisma } from "./db";
 import { clippedSeconds } from "./lib/time";
+import { DEMO } from "./lib/demo";
 
 let server: Server;
 let base = "";
@@ -100,4 +101,29 @@ test("auth, isolation, timer and summary", async () => {
   // Logout kills the session server-side
   assert.equal((await alice("/auth/logout", { method: "POST" })).status, 204);
   assert.equal((await alice("/tasks")).status, 401);
+});
+
+test("demo account resets on the first login after midnight, not on every login", async () => {
+  const login = () =>
+    fetch(`${base}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: DEMO.email, password: DEMO.password }),
+    });
+  const demoTasks = async () => prisma.task.findMany({ where: { user: { email: DEMO.email } }, select: { title: true } });
+
+  assert.equal((await login()).status, 200);
+  const demo = await prisma.user.findUniqueOrThrow({ where: { email: DEMO.email } });
+
+  // Fresh today: a reviewer's task survives the next login
+  await prisma.task.create({ data: { userId: demo.id, title: "hlo" } });
+  assert.equal((await login()).status, 200);
+  assert.ok((await demoTasks()).some((t) => t.title === "hlo"));
+
+  // Seeded yesterday: next login rebuilds the sample data
+  await prisma.user.update({ where: { id: demo.id }, data: { createdAt: new Date(Date.now() - 86_400_000 * 2) } });
+  assert.equal((await login()).status, 200);
+  const titles = (await demoTasks()).map((t) => t.title);
+  assert.ok(!titles.includes("hlo"));
+  assert.equal(titles.length, 5);
 });

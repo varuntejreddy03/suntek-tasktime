@@ -6,7 +6,9 @@ Manage tasks, track time with a live start/stop timer, and see a daily productiv
 
 - **Live app** — [suntek.varuntej.in](https://suntek.varuntej.in)
 - **API health** — [suntek.varuntej.in/api/health](https://suntek.varuntej.in/api/health)
-- **Reviewer access** — Select **Try the demo account** to explore sample tasks and time logs, or create an account for a separate workspace. The demo login is `demo@tasktime.dev` / `Demo@12345`.
+- **Reviewer access** — Select **Try the demo account** to explore sample tasks and time logs, or create an account for a separate workspace. The demo login is `demo@tasktime.dev` / `Demo@12345`. Demo data resets to the same sample week on the first demo login each day.
+
+![Tasktime demo: create a task with AI, start the timer, mark a task done, view the daily summary](docs/demo.gif)
 
 ## Features
 
@@ -26,6 +28,7 @@ Manage tasks, track time with a live start/stop timer, and see a daily productiv
   - tasks still in progress or pending
   - Sessions that cross midnight are split correctly.
 - **Bonus**: a bar chart of hours per day for the last 7 days, plus the weekly total.
+- **Self-resetting demo**: the first demo login after midnight (server time) rebuilds the demo account from `server/src/lib/demo.ts`, so reviewers never see another reviewer's leftovers. It runs at login rather than on a cron, so it works even if the server was asleep.
 
 ## Tech stack
 

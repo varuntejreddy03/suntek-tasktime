@@ -27,7 +27,8 @@ createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <App />
-      <Toaster theme="light" position="top-center" richColors closeButton toastOptions={{ className: "font-sans" }} />
+      {/* Offset below the sticky header so toasts never cover the navigation. */}
+      <Toaster theme="light" position="top-center" offset={{ top: 76 }} mobileOffset={{ top: 72 }} richColors closeButton toastOptions={{ className: "font-sans" }} />
     </QueryClientProvider>
   </StrictMode>,
 );
