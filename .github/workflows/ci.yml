@@ -1,0 +1,59 @@
+name: CI / CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build, test, and package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/tasktime_ci
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: tasktime_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d tasktime_ci"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Build frontend and API
+        run: npm run build
+      - name: Apply migrations
+        working-directory: server
+        run: npx prisma migrate deploy
+      - name: Run API integration tests
+        run: npm test --prefix server
+      - name: Publish production build
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v6
+        with:
+          name: tasktime-production
+          if-no-files-found: error
+          path: |
+            package.json
+            client/dist/
+            server/dist/
+            server/package.json
+            server/package-lock.json
+            server/prisma/schema.prisma
+            server/prisma/migrations/

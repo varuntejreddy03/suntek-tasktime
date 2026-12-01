@@ -1,5 +1,7 @@
 # Tasktime
 
+[![CI / CD](https://github.com/varuntejreddy03/suntek-tasktime/actions/workflows/ci.yml/badge.svg)](https://github.com/varuntejreddy03/suntek-tasktime/actions/workflows/ci.yml)
+
 Manage tasks, track time with a live start/stop timer, and see a daily productivity summary. Type tasks the way you think them ("follow up with designer") and let AI turn them into a clear title and description.
 
 - **Live app** — [suntek.varuntej.in](https://suntek.varuntej.in)
@@ -104,6 +106,8 @@ From the repository root, run `npm test --prefix server` for the API integration
 The AI key is optional. Without one, the suggest endpoint returns the fallback.
 
 ## Deployment
+
+GitHub Actions builds the app and runs integration tests against a temporary PostgreSQL database on pushes and pull requests targeting `main`. Successful pushes to `main` publish the `tasktime-production` artifact. Deployment to the VPS is manual.
 
 The live app runs on an Ubuntu VPS. Docker Compose runs Nginx, Express, and PostgreSQL. Traefik terminates HTTPS for `suntek.varuntej.in`. Nginx proxies `/api` requests to Express so session cookies stay same-origin. Prisma applies migrations before the API starts, and PostgreSQL stays on the private Compose network.
 
